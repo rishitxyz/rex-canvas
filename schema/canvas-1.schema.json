@@ -1,0 +1,244 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "rex-canvas/canvas-1",
+  "title": "Rex Canvas document, version 1",
+  "type": "object",
+  "required": ["title", "components"],
+  "additionalProperties": false,
+  "properties": {
+    "schema": { "const": 1 },
+    "id": { "$ref": "#/$defs/id" },
+    "title": { "type": "string", "minLength": 1 },
+    "notice": { "type": "string", "description": "Shown under the title. Say here when content is simulated." },
+    "components": { "$ref": "#/$defs/components" },
+    "sources": {
+      "type": "object",
+      "description": "Source text by path. Text is displayed and never run.",
+      "additionalProperties": {
+        "type": "object",
+        "required": ["text"],
+        "additionalProperties": false,
+        "properties": {
+          "text": { "type": "string" },
+          "start": { "type": "integer", "minimum": 1, "description": "Line number of the first line, for an excerpt. Default 1." },
+          "language": { "type": "string" }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "id": { "type": "string", "pattern": "^[A-Za-z0-9_][A-Za-z0-9_.-]*$", "maxLength": 80 },
+    "itemId": { "type": "string", "minLength": 1, "maxLength": 160 },
+    "components": { "type": "array", "items": { "$ref": "#/$defs/component" } },
+    "ref": {
+      "type": "object",
+      "description": "The live value of an input component.",
+      "required": ["$ref"],
+      "additionalProperties": false,
+      "properties": { "$ref": { "$ref": "#/$defs/id" } }
+    },
+    "number": { "anyOf": [{ "type": "number" }, { "$ref": "#/$defs/ref" }] },
+    "source": {
+      "type": "object",
+      "required": ["path", "line"],
+      "additionalProperties": false,
+      "properties": {
+        "path": { "type": "string" },
+        "line": { "type": "integer", "minimum": 1 },
+        "end": { "type": "integer", "minimum": 1 }
+      }
+    },
+    "params": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "count": { "$ref": "#/$defs/number" },
+        "interval": { "$ref": "#/$defs/number", "description": "Milliseconds between packets." },
+        "latency": { "$ref": "#/$defs/number", "description": "One-way delay in milliseconds." },
+        "jitter": { "$ref": "#/$defs/number", "description": "Largest extra random delay in milliseconds." },
+        "loss": { "$ref": "#/$defs/number", "description": "Percent of packets lost in the network." },
+        "buffer": { "$ref": "#/$defs/number", "description": "jitter-buffer: how long playback waits, in milliseconds." },
+        "capacity": { "$ref": "#/$defs/number", "description": "ordered-queue: how many chunks the queue holds." },
+        "stallAt": { "$ref": "#/$defs/number", "description": "ordered-queue: when the consumer stops reading, in milliseconds." },
+        "stall": { "$ref": "#/$defs/number", "description": "ordered-queue: how long the consumer stops, in milliseconds." },
+        "drain": { "$ref": "#/$defs/number", "description": "ordered-queue: how many times faster than real time the consumer catches up." },
+        "deadline": { "$ref": "#/$defs/number", "description": "ordered-queue: a chunk handled later than this counts as late, in milliseconds." },
+        "seed": { "type": "integer" }
+      }
+    },
+    "component": {
+      "type": "object",
+      "required": ["type", "id"],
+      "properties": {
+        "type": { "enum": ["markdown", "graph", "sequence", "source", "tabs", "slider", "simulation", "compare", "chart", "table"] },
+        "id": { "$ref": "#/$defs/id" },
+        "title": { "type": "string" }
+      },
+      "allOf": [
+        { "if": { "properties": { "type": { "const": "markdown" } } }, "then": { "$ref": "#/$defs/markdown" } },
+        { "if": { "properties": { "type": { "const": "graph" } } }, "then": { "$ref": "#/$defs/graph" } },
+        { "if": { "properties": { "type": { "const": "sequence" } } }, "then": { "$ref": "#/$defs/sequence" } },
+        { "if": { "properties": { "type": { "const": "source" } } }, "then": { "$ref": "#/$defs/sourceViewer" } },
+        { "if": { "properties": { "type": { "const": "tabs" } } }, "then": { "$ref": "#/$defs/tabs" } },
+        { "if": { "properties": { "type": { "const": "slider" } } }, "then": { "$ref": "#/$defs/slider" } },
+        { "if": { "properties": { "type": { "const": "simulation" } } }, "then": { "$ref": "#/$defs/simulation" } },
+        { "if": { "properties": { "type": { "const": "compare" } } }, "then": { "$ref": "#/$defs/compare" } },
+        { "if": { "properties": { "type": { "const": "chart" } } }, "then": { "$ref": "#/$defs/chart" } },
+        { "if": { "properties": { "type": { "const": "table" } } }, "then": { "$ref": "#/$defs/table" } }
+      ]
+    },
+    "markdown": {
+      "required": ["text"], "additionalProperties": false,
+      "properties": { "type": true, "id": true, "title": true, "text": { "type": "string" } }
+    },
+    "graph": {
+      "required": ["nodes", "edges"], "additionalProperties": false,
+      "properties": {
+        "type": true, "id": true, "title": true,
+        "direction": { "enum": ["down", "right"], "description": "Default down, which suits a narrow split." },
+        "nodes": {
+          "type": "array",
+          "items": {
+            "type": "object", "required": ["id", "label"], "additionalProperties": false,
+            "properties": {
+              "id": { "$ref": "#/$defs/itemId" },
+              "label": { "type": "string", "minLength": 1 },
+              "kind": { "enum": ["client", "service", "queue", "store", "external", "retry", "failure"] },
+              "text": { "type": "string", "description": "One or two sentences: what it is for." },
+              "details": { "type": "string", "description": "Markdown shown by Expand." },
+              "source": { "$ref": "#/$defs/source" }
+            }
+          }
+        },
+        "edges": {
+          "type": "array",
+          "items": {
+            "type": "object", "required": ["from", "to"], "additionalProperties": false,
+            "properties": {
+              "id": { "$ref": "#/$defs/itemId", "description": "Default from->to." },
+              "from": { "$ref": "#/$defs/itemId" },
+              "to": { "$ref": "#/$defs/itemId" },
+              "label": { "type": "string" },
+              "kind": { "enum": ["normal", "retry", "failure"] },
+              "text": { "type": "string" },
+              "source": { "$ref": "#/$defs/source" }
+            }
+          }
+        }
+      }
+    },
+    "sequence": {
+      "required": ["actors", "messages"], "additionalProperties": false,
+      "properties": {
+        "type": true, "id": true, "title": true,
+        "actors": {
+          "type": "array", "minItems": 1,
+          "items": {
+            "type": "object", "required": ["id", "label"], "additionalProperties": false,
+            "properties": { "id": { "$ref": "#/$defs/itemId" }, "label": { "type": "string" } }
+          }
+        },
+        "messages": {
+          "type": "array",
+          "items": {
+            "type": "object", "required": ["id", "from", "to", "label"], "additionalProperties": false,
+            "properties": {
+              "id": { "$ref": "#/$defs/itemId" },
+              "from": { "$ref": "#/$defs/itemId" },
+              "to": { "$ref": "#/$defs/itemId" },
+              "label": { "type": "string" },
+              "text": { "type": "string" },
+              "details": { "type": "string" },
+              "kind": { "enum": ["normal", "retry", "failure"] },
+              "source": { "$ref": "#/$defs/source" }
+            }
+          }
+        }
+      }
+    },
+    "sourceViewer": {
+      "required": ["path"], "additionalProperties": false,
+      "properties": {
+        "type": true, "id": true, "title": true,
+        "path": { "type": "string" },
+        "line": { "type": "integer", "minimum": 1 },
+        "end": { "type": "integer", "minimum": 1 }
+      }
+    },
+    "tabs": {
+      "required": ["tabs"], "additionalProperties": false,
+      "properties": {
+        "type": true, "id": true, "title": true,
+        "tabs": {
+          "type": "array", "minItems": 1,
+          "items": {
+            "type": "object", "required": ["id", "label", "components"], "additionalProperties": false,
+            "properties": { "id": { "$ref": "#/$defs/id" }, "label": { "type": "string" }, "components": { "$ref": "#/$defs/components" } }
+          }
+        }
+      }
+    },
+    "slider": {
+      "required": ["label", "min", "max", "value"], "additionalProperties": false,
+      "properties": {
+        "type": true, "id": true, "title": true,
+        "label": { "type": "string" }, "text": { "type": "string" }, "unit": { "type": "string" },
+        "min": { "type": "number" }, "max": { "type": "number" },
+        "step": { "type": "number", "exclusiveMinimum": 0 },
+        "value": { "type": "number", "description": "Starting value. What the user has set wins." }
+      }
+    },
+    "simulation": {
+      "required": ["model", "params"], "additionalProperties": false,
+      "properties": {
+        "type": true, "id": true, "title": true, "text": { "type": "string" },
+        "model": { "enum": ["jitter-buffer", "ordered-queue"] },
+        "view": { "enum": ["packets", "queue"], "description": "packets draws each packet's path. queue draws the queue over time, for ordered-queue." },
+        "params": { "$ref": "#/$defs/params" }
+      }
+    },
+    "compare": {
+      "required": ["of", "variants"], "additionalProperties": false,
+      "properties": {
+        "type": true, "id": true, "title": true, "text": { "type": "string" },
+        "of": { "$ref": "#/$defs/id", "description": "The simulation whose parameters and packet sequence every variant shares." },
+        "variants": {
+          "type": "array", "minItems": 2, "maxItems": 3,
+          "items": {
+            "type": "object", "required": ["id", "label", "params"], "additionalProperties": false,
+            "properties": { "id": { "$ref": "#/$defs/itemId" }, "label": { "type": "string" }, "params": { "$ref": "#/$defs/params" } }
+          }
+        },
+        "assumptions": { "type": "array", "items": { "type": "string" } }
+      }
+    },
+    "chart": {
+      "required": ["data"], "additionalProperties": false,
+      "properties": {
+        "type": true, "id": true, "title": true, "unit": { "type": "string" },
+        "variant": { "enum": ["line", "bar"] },
+        "labels": { "type": "array", "items": { "type": "string" } },
+        "data": {
+          "type": "array",
+          "items": {
+            "anyOf": [
+              { "type": ["number", "null"] },
+              {
+                "type": "object", "required": ["name", "values"], "additionalProperties": false,
+                "properties": { "name": { "type": "string" }, "values": { "type": "array", "items": { "type": ["number", "null"] } } }
+              }
+            ]
+          }
+        }
+      }
+    },
+    "table": {
+      "required": ["columns", "rows"], "additionalProperties": false,
+      "properties": {
+        "type": true, "id": true, "title": true,
+        "columns": { "type": "array", "minItems": 1, "items": { "type": "string" } },
+        "rows": { "type": "array", "items": { "type": "array", "items": { "type": ["string", "number", "boolean", "null"] } } }
+      }
+    }
+  }
+}

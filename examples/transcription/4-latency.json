@@ -1,0 +1,31 @@
+{
+  "ask": "Let me change the network latency.",
+  "steps": [
+    {
+      "append": [
+        {
+          "type": "slider",
+          "id": "latency",
+          "label": "Network latency",
+          "unit": "ms",
+          "min": 10,
+          "max": 400,
+          "step": 10,
+          "value": 80,
+          "text": "Latency delays every packet equally, so it adds delay without making packets late. Variation between packets does that."
+        }
+      ],
+      "after": "views"
+    },
+    {
+      "update": "packets",
+      "with": {
+        "params": {
+          "latency": {
+            "$ref": "latency"
+          }
+        }
+      }
+    }
+  ]
+}

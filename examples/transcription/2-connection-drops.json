@@ -1,0 +1,149 @@
+{
+  "ask": "What happens when the connection drops?",
+  "steps": [
+    {
+      "update": "pipeline",
+      "with": {
+        "nodes": [
+          {
+            "id": "hold",
+            "label": "Held packets",
+            "kind": "queue",
+            "text": "Keeps the newest 5 seconds of audio (250 packets) while disconnected. After that the oldest are dropped.",
+            "source": {
+              "path": "socket.ts",
+              "line": 24,
+              "end": 26
+            }
+          },
+          {
+            "id": "retry",
+            "label": "Reconnect timer",
+            "kind": "retry",
+            "text": "Tries again after 0.5 s, then doubles the wait up to 8 s.",
+            "details": "Six attempts wait 0.5, 1, 2, 4, 8 and 8 seconds: **23.5 seconds** in all, plus the time each attempt takes. The server keeps the session for 30.",
+            "source": {
+              "path": "socket.ts",
+              "line": 43,
+              "end": 50
+            }
+          },
+          {
+            "id": "failed",
+            "label": "Recording stopped",
+            "kind": "failure",
+            "text": "After six failed attempts the app stops and tells the user.",
+            "source": {
+              "path": "socket.ts",
+              "line": 44,
+              "end": 46
+            }
+          },
+          {
+            "id": "grace",
+            "label": "Session kept 30 s",
+            "kind": "retry",
+            "text": "The server keeps the meeting open so a reconnecting app can continue the same transcript.",
+            "source": {
+              "path": "transcriber.py",
+              "line": 33,
+              "end": 34
+            }
+          }
+        ],
+        "edges": [
+          {
+            "from": "stream",
+            "to": "retry",
+            "label": "stream drops",
+            "kind": "failure",
+            "source": {
+              "path": "socket.ts",
+              "line": 37,
+              "end": 39
+            }
+          },
+          {
+            "from": "retry",
+            "to": "hold",
+            "label": "meanwhile"
+          },
+          {
+            "id": "reconnect",
+            "from": "hold",
+            "to": "stream",
+            "label": "reconnected: resend",
+            "kind": "retry",
+            "source": {
+              "path": "socket.ts",
+              "line": 32,
+              "end": 35
+            }
+          },
+          {
+            "from": "retry",
+            "to": "failed",
+            "label": "6 attempts fail",
+            "kind": "failure"
+          },
+          {
+            "from": "stream",
+            "to": "grace",
+            "label": "stream drops",
+            "kind": "failure"
+          },
+          {
+            "id": "resume",
+            "from": "grace",
+            "to": "buffer",
+            "label": "same session",
+            "kind": "retry"
+          }
+        ]
+      }
+    },
+    {
+      "update": "exchange",
+      "with": {
+        "messages": [
+          {
+            "id": "drop",
+            "from": "app",
+            "to": "server",
+            "label": "Connection drops",
+            "kind": "failure",
+            "source": {
+              "path": "socket.ts",
+              "line": 37,
+              "end": 39
+            }
+          },
+          {
+            "id": "again",
+            "from": "app",
+            "to": "server",
+            "label": "Reconnect after 0.5 s, 1 s, 2 s…",
+            "kind": "retry",
+            "source": {
+              "path": "socket.ts",
+              "line": 43,
+              "end": 50
+            }
+          },
+          {
+            "id": "resend",
+            "from": "app",
+            "to": "server",
+            "label": "Up to 5 s of held packets",
+            "kind": "retry",
+            "source": {
+              "path": "socket.ts",
+              "line": 32,
+              "end": 35
+            }
+          }
+        ]
+      }
+    }
+  ]
+}

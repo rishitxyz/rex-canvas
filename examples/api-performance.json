@@ -1,0 +1,20 @@
+{
+  "title": "API performance",
+  "components": [
+    {
+      "type": "chart",
+      "id": "latency",
+      "variant": "line",
+      "data": [120, 180, 140, 320, 110]
+    },
+    {
+      "type": "table",
+      "id": "requests",
+      "columns": ["Endpoint", "Latency"],
+      "rows": [
+        ["/meetings", "120ms"],
+        ["/transcripts", "320ms"]
+      ]
+    }
+  ]
+}

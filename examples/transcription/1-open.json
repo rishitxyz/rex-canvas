@@ -1,0 +1,216 @@
+{
+  "ask": "How does the meeting transcription pipeline work?",
+  "open": {
+    "id": "transcription-demo",
+    "title": "How meeting transcription works",
+    "notice": "A simulated pipeline with example code. It doesn't describe a real product.",
+    "components": [
+      {
+        "type": "tabs",
+        "id": "views",
+        "tabs": [
+          {
+            "id": "architecture",
+            "label": "Architecture",
+            "components": [
+              {
+                "type": "graph",
+                "id": "pipeline",
+                "nodes": [
+                  {
+                    "id": "capture",
+                    "label": "Microphone capture",
+                    "kind": "client",
+                    "text": "Cuts microphone audio into numbered 20 ms packets.",
+                    "source": {
+                      "path": "capture.ts",
+                      "line": 9,
+                      "end": 20
+                    }
+                  },
+                  {
+                    "id": "stream",
+                    "label": "WebSocket stream",
+                    "kind": "service",
+                    "text": "Carries numbered audio packets from the meeting app to the server over one long-lived connection.",
+                    "details": "Each packet has an 8-byte header with its **sequence number** and **send time**. The server needs both: one to put packets in order, the other to work out when each should play.",
+                    "source": {
+                      "path": "socket.ts",
+                      "line": 10,
+                      "end": 26
+                    }
+                  },
+                  {
+                    "id": "buffer",
+                    "label": "Jitter buffer",
+                    "kind": "queue",
+                    "text": "Waits 60 ms so slow packets can catch up, then releases audio in order.",
+                    "details": "A longer wait rescues more packets and delays every word by the same amount.",
+                    "source": {
+                      "path": "jitter_buffer.py",
+                      "line": 19,
+                      "end": 49
+                    }
+                  },
+                  {
+                    "id": "recognizer",
+                    "label": "Speech recognizer",
+                    "kind": "external",
+                    "text": "Turns each 200 ms window of audio into words.",
+                    "source": {
+                      "path": "transcriber.py",
+                      "line": 22,
+                      "end": 24
+                    }
+                  },
+                  {
+                    "id": "transcript",
+                    "label": "Live transcript",
+                    "kind": "store",
+                    "text": "Holds the words so far and sends new ones to everyone in the meeting.",
+                    "source": {
+                      "path": "transcriber.py",
+                      "line": 30
+                    }
+                  }
+                ],
+                "edges": [
+                  {
+                    "from": "capture",
+                    "to": "stream",
+                    "label": "20 ms packets"
+                  },
+                  {
+                    "from": "stream",
+                    "to": "buffer",
+                    "label": "any order"
+                  },
+                  {
+                    "from": "buffer",
+                    "to": "recognizer",
+                    "label": "in order"
+                  },
+                  {
+                    "from": "recognizer",
+                    "to": "transcript",
+                    "label": "words"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "id": "sequence",
+            "label": "Sequence",
+            "components": [
+              {
+                "type": "sequence",
+                "id": "exchange",
+                "actors": [
+                  {
+                    "id": "app",
+                    "label": "Meeting app"
+                  },
+                  {
+                    "id": "server",
+                    "label": "Server"
+                  },
+                  {
+                    "id": "asr",
+                    "label": "Recognizer"
+                  }
+                ],
+                "messages": [
+                  {
+                    "id": "connect",
+                    "from": "app",
+                    "to": "server",
+                    "label": "Open stream",
+                    "text": "One WebSocket lasts for the whole meeting.",
+                    "source": {
+                      "path": "socket.ts",
+                      "line": 29,
+                      "end": 30
+                    }
+                  },
+                  {
+                    "id": "packet",
+                    "from": "app",
+                    "to": "server",
+                    "label": "Packet 41, 20 ms",
+                    "text": "Sent as soon as 20 ms of audio is ready.",
+                    "source": {
+                      "path": "capture.ts",
+                      "line": 19
+                    }
+                  },
+                  {
+                    "id": "order",
+                    "from": "server",
+                    "to": "server",
+                    "label": "Hold 60 ms and reorder",
+                    "text": "The jitter buffer waits for slow packets.",
+                    "source": {
+                      "path": "jitter_buffer.py",
+                      "line": 38,
+                      "end": 49
+                    }
+                  },
+                  {
+                    "id": "window",
+                    "from": "server",
+                    "to": "asr",
+                    "label": "200 ms of audio",
+                    "source": {
+                      "path": "transcriber.py",
+                      "line": 29
+                    }
+                  },
+                  {
+                    "id": "words",
+                    "from": "asr",
+                    "to": "server",
+                    "label": "“so the plan is”"
+                  },
+                  {
+                    "id": "publish",
+                    "from": "server",
+                    "to": "app",
+                    "label": "Transcript update"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "id": "source",
+            "label": "Source",
+            "components": [
+              {
+                "type": "source",
+                "id": "code",
+                "path": "socket.ts",
+                "line": 10,
+                "end": 16
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "sources": {
+      "capture.ts": {
+        "file": "src/capture.ts"
+      },
+      "jitter_buffer.py": {
+        "file": "src/jitter_buffer.py"
+      },
+      "socket.ts": {
+        "file": "src/socket.ts"
+      },
+      "transcriber.py": {
+        "file": "src/transcriber.py"
+      }
+    }
+  }
+}

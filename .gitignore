@@ -1,0 +1,7 @@
+.tools/
+dist/
+local/
+web/node_modules/
+web/dist/
+web/test/shots/
+.DS_Store

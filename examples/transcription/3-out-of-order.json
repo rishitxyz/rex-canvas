@@ -1,0 +1,24 @@
+{
+  "ask": "What happens when packets arrive out of order?",
+  "steps": [
+    {
+      "append": [
+        {
+          "type": "simulation",
+          "id": "packets",
+          "title": "Packets arriving out of order",
+          "text": "Each line is one packet. Lines that cross were overtaken. The buffer puts them back in order if they arrive before their slot plays.",
+          "model": "jitter-buffer",
+          "params": {
+            "count": 60,
+            "interval": 20,
+            "latency": 80,
+            "jitter": 120,
+            "buffer": 60,
+            "seed": 7
+          }
+        }
+      ]
+    }
+  ]
+}

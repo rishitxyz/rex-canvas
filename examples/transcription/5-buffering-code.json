@@ -1,0 +1,7 @@
+{
+  "ask": "Where is buffering implemented?",
+  "highlight": {
+    "component": "code",
+    "item": "jitter_buffer.py:29-49"
+  }
+}

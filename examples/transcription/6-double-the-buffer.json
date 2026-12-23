@@ -1,0 +1,38 @@
+{
+  "ask": "What happens if we double the buffer?",
+  "steps": [
+    {
+      "append": [
+        {
+          "type": "compare",
+          "id": "buffers",
+          "title": "60 ms buffer against 120 ms",
+          "text": "Both use the same 60 packets with the same network delays. A packet above the dashed line missed its slot.",
+          "of": "packets",
+          "variants": [
+            {
+              "id": "now",
+              "label": "60 ms",
+              "params": {
+                "buffer": 60
+              }
+            },
+            {
+              "id": "double",
+              "label": "120 ms",
+              "params": {
+                "buffer": 120
+              }
+            }
+          ],
+          "assumptions": [
+            "These numbers are modeled, not measured from a running system.",
+            "Extra delay is random up to 120 ms, and most packets are near zero. Real networks also have bursts.",
+            "The buffer knows the fastest possible trip time from the start. The example code learns it from packets as they arrive.",
+            "A late packet becomes 20 ms of silence. How much that hurts depends on the recognizer."
+          ]
+        }
+      ]
+    }
+  ]
+}
