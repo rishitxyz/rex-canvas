@@ -76,3 +76,7 @@ This runs the Go tests, the type check, the simulation tests, and browser tests 
 ## Where the code came from
 
 `host/Tracker.swift` and `host/TerminalSnapshot.swift` are copied from Rex Explain. The tracker includes code from RexWeb by Jordan Coeyman, under the MIT license in [LICENSE-RexWeb](LICENSE-RexWeb). The page bundles React, React Flow, dagre, ECharts, Shiki, and markdown-it. Their licenses are inside the built page and every export.
+
+## License
+
+[MIT](LICENSE). The code adapted from RexWeb keeps [its own MIT notice](LICENSE-RexWeb).
