@@ -19,7 +19,8 @@ export type Simulation = Base & { type: 'simulation'; text?: string; model: Mode
 export type Compare = Base & { type: 'compare'; text?: string; of: string; variants: { id: string; label: string; params: LiveParams }[]; assumptions?: string[] }
 export type Chart = Base & { type: 'chart'; variant?: 'line' | 'bar'; unit?: string; labels?: string[]; data: (number | null | { name: string; values: (number | null)[] })[] }
 export type Table = Base & { type: 'table'; columns: string[]; rows: (string | number | boolean | null)[][] }
-export type Component = Markdown | Graph | Sequence | Source | Tabs | Slider | Simulation | Compare | Chart | Table
+export type Html = Base & { type: 'html'; path: string; width?: number; height?: number }
+export type Component = Html | Markdown | Graph | Sequence | Source | Tabs | Slider | Simulation | Compare | Chart | Table
 
 export type SourceText = { text: string; start?: number; language?: string }
 export type Doc = { title: string; notice?: string; components: Component[]; sources?: Record<string, SourceText> }
@@ -35,6 +36,42 @@ export type UI = {
   views?: Record<string, View>
   code?: Record<string, SourceRef>
   open?: Record<string, boolean>
-  draft?: { text: string; open: boolean }
+  draft?: { text: string; open: boolean; sends?: boolean }
+  notes?: Record<string, Note>
+  edits?: Record<string, Record<string, Edit>>
+  picking?: Record<string, boolean>
+  sizes?: Record<string, number>
   scroll?: { top: number }
 }
+
+// ---- Pages
+
+/** What it takes to find an element again after the file changed. */
+export type Ref = { item: string; tag: string; id: string; classes: string[]; text: string; near: string }
+export type Info = {
+  ref: Ref; element: string
+  /** The number of the closest element that's in the file, and whether that's this one. */
+  rc: number; own: boolean
+  styles: Record<string, string>; width: number; height: number
+  path: { item: string; label: string }[]
+  alike: number
+  rules: { style: number; selector: string; nth: number; sets: string[] }[]
+}
+export type Place = { scroll: Record<string, [number, number]>; values: Record<string, { value: string; checked: boolean }> }
+export type FromFrame =
+  | { type: 'ready' } | { type: 'loaded' } | { type: 'escape' }
+  | { type: 'select'; info: Info } | { type: 'found'; found: Record<string, Info | null>; fresh: boolean }
+  | { type: 'problem'; text: string } | { type: 'place'; place: Place }
+export type ToFrame =
+  | { type: 'change'; styles: [number, string][]; attrs: [number, Record<string, string>, Record<string, string>][] }
+  | { type: 'flash'; selector: string }
+  | { type: 'sync'; fresh: boolean; picking: boolean; zoom: number; place?: Place; notes: { key: string; n: number }[]; refs: { key: string; ref: Ref }[]; edits: { key: string; changes: Record<string, string> }[] }
+
+/** What the canvas keeps about an element, and tells the agent. */
+export type ElementData = {
+  element: string; text: string; source?: SourceRef; generated?: true; size: { width: number; height: number }
+  styles: Record<string, string>; rules: { selector: string; source?: SourceRef; sets?: string[] }[]; alike?: number
+  ref: Ref; path: { item: string; label: string }[]
+}
+export type Note = Selection & { text: string }
+export type Edit = { label?: string; data: ElementData; changes: Record<string, { from: string; to: string }>; sent?: number }

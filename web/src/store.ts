@@ -45,6 +45,10 @@ export function joinPatch(a: object, b: object): Record<string, unknown> {
   return out
 }
 
+// A new selection replaces the old one. Merged, it would keep facts about the last thing.
+const patchUI = (ui: UI, patch: Patch) => applyPatch(patch.selection ? { ...ui, selection: undefined } : ui, patch)
+const joinUI = (a: Patch, b: Patch): Patch => joinPatch(b.selection ? { ...a, selection: undefined } : a, b)
+
 /** Reuses the old value wherever nothing changed, so React redraws only what did. */
 export function share<T>(before: unknown, after: T): T {
   if (Object.is(before, after)) return after
@@ -81,9 +85,9 @@ let flying: { canvas: string; patch: Patch } | null = null
 let timer = 0
 
 export function act(patch: Patch, soon = false) {
-  set({ ui: applyPatch(state.ui, patch) })
+  set({ ui: patchUI(state.ui, patch) })
   if (!state.live) return
-  unsent = joinPatch(unsent, patch)
+  unsent = joinUI(unsent, patch)
   clearTimeout(timer)
   timer = window.setTimeout(flush, soon ? 0 : 120)
 }
@@ -98,6 +102,13 @@ export function flush() {
   })
 }
 
+/** Resolves once the runtime has everything the user did. */
+export async function settled() {
+  clearTimeout(timer)
+  flush()
+  for (let i = 0; i < 40 && state.live && (flying || Object.keys(unsent).length); i++) await new Promise(r => setTimeout(r, 20))
+}
+
 type Push = { event: string; data: any; id?: number }
 
 export function receive(line: string) {
@@ -110,21 +121,21 @@ export function receive(line: string) {
   const d = f.data
   if (f.event === 'document') {
     const same = d.canvas === state.canvas
-    let ui: UI = same ? applyPatch(state.ui, d.patch ?? {}) : d.ui
-    if (d.attached) ui = same ? applyPatch(d.ui, unsent) : d.ui
+    let ui: UI = same ? patchUI(state.ui, d.patch ?? {}) : d.ui
+    if (d.attached) ui = same ? patchUI(d.ui, unsent) : d.ui
     if (!same) { unsent = {}; flying = null }
     set({
       canvas: d.canvas, revision: d.revision, agent: d.agent, ui, live: true,
       doc: share(same ? state.doc : null, d.doc), changed: same ? (d.changed ?? []) : [],
     })
   } else if (f.event === 'ui' && d.canvas === state.canvas) {
-    set({ ui: applyPatch(state.ui, d.patch) })
+    set({ ui: patchUI(state.ui, d.patch) })
   }
 }
 
 export function connected() {
   // Replies to anything sent before the connection dropped won't come.
-  if (flying && flying.canvas === state.canvas) unsent = joinPatch(flying.patch, unsent)
+  if (flying && flying.canvas === state.canvas) unsent = joinUI(flying.patch, unsent)
   flying = null
   waiting.clear()
   if (state.canvas) flush()
@@ -132,6 +143,9 @@ export function connected() {
 }
 
 export const select = (selection: Selection | null) => act({ selection, lost: null }, true)
+
+/** True while an exported file is open: there's no agent and nothing is saved. */
+export const exported = () => state.canvas === 'export'
 
 export function find(components: Component[], id: string): Component | undefined {
   for (const c of components) {

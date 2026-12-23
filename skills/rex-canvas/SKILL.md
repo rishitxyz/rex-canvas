@@ -1,6 +1,6 @@
 ---
 name: rex-canvas
-description: Show an interactive canvas beside a Rex terminal, then keep changing it as the conversation continues. Use for architecture diagrams, sequence diagrams, source walkthroughs, simulations with sliders, comparisons, charts, and tables, and for follow-ups about something the user selected in a canvas. Skip short text answers and previews of a UI you are building.
+description: Show an interactive canvas beside a Rex terminal, then keep changing it as the conversation continues. Use for architecture diagrams, sequence diagrams, source walkthroughs, simulations with sliders, comparisons, charts, and tables. Also use for a self-contained HTML mockup when the user wants to click parts of it, leave notes, or adjust it, and for follow-ups about something the user selected in a canvas. Skip short text answers and apps that need a development server.
 ---
 
 # Rex Canvas
@@ -38,6 +38,7 @@ Run `rex-canvas schema` for every component and field. Run `rex-canvas check -` 
 | `simulation` | Packets or a queue, driven by sliders |
 | `compare` | One simulation with two or more settings |
 | `chart`, `table`, `markdown` | Numbers and text |
+| `html` | A mockup that the user can try and select parts of |
 
 Give each node a one-sentence `text`. Put longer Markdown in `details`, which the user sees after pressing Expand.
 
@@ -47,7 +48,7 @@ To connect a slider, use `{"$ref":"slider-id"}` in place of a number in `params`
 
 Change the open canvas. Don't open a new one for the same subject.
 
-1. Run `rex-canvas state`. It returns the canvas, its `revision`, the user's `selection`, the open tabs, and the slider values. When the user says "this", they mean the selection.
+1. Run `rex-canvas state`. It returns the canvas, its `revision`, the user's `selection` and `notes`, the open tabs, and the slider values. When the user says "this", they mean the selection.
 2. Apply the change:
 
 ```sh
@@ -70,6 +71,28 @@ JSON
 To point at something instead of changing it, use `rex-canvas highlight path handler` or `rex-canvas highlight code router.go:12-30`.
 
 `rex-canvas history`, `diff 2 4`, and `restore 2` work on versions.
+
+## Show an HTML mockup
+
+Write the page as one HTML file with its CSS, scripts, and images inside it. The preview has no network. Keep the CSS in a `<style>` element, because the canvas can then tell you which rule and line set each style.
+
+```sh
+rex-canvas open pricing.html
+```
+
+The canvas follows the file. Edit and save it as usual, and the page updates. Don't run `open` or `patch` again. To compare designs, put one `html` component in each tab, such as `{"type":"html","id":"a","path":"a.html"}`. Set `width` to 390 to show a phone layout.
+
+When the user refers to part of the page, run `rex-canvas state` before you edit:
+
+- `selection` is the element that the user picked. `source` is its line in the file, `text` is its text, and `styles` are its computed styles. `rules` lists the CSS rules that match it, with their lines and the adjustable properties that each one sets.
+- `notes` are the user's requests about other elements. The request is in `note`.
+- `adjustments` are changes that the user tried in the preview, as `from` and `to`. The file doesn't have them yet. Apply them when the user asks you to or sends them in a message.
+- `generated: true` means that a script made the element. `source` is then the closest element in the file, so look for the script that makes it.
+- `alike` is how many elements have the same tag and classes. If it's more than 1, a change to the class changes all of them. Check whether the user wants that.
+
+After you save, run `rex-canvas state` again and read `panes[].problems`. It lists script errors and files that the page couldn't load.
+
+To point at an element, run `rex-canvas highlight page '.cta'`. When you open an HTML file directly, its component is named `page`.
 
 ## Rules
 

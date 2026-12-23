@@ -143,8 +143,8 @@ func hasItem(doc, c object, item string) bool {
 	case "table":
 		n, err := strconv.Atoi(item)
 		return err == nil && n >= 1 && n <= len(list(c, "rows"))
-	case "chart":
-		return true
+	case "chart", "html":
+		return true // Only the page itself knows which elements it has.
 	case "simulation":
 		return packetItem.MatchString(item)
 	case "source":
@@ -312,6 +312,12 @@ func meaning(doc object) []string {
 		case "source":
 			if err := checkSource(doc, c); err != nil {
 				report(path, "%v", err)
+			}
+		case "html":
+			if err := checkSource(doc, object{"path": c["path"]}); err != nil {
+				report(path, "%v", err)
+			} else if src := doc["sources"].(object)[text(c, "path")].(object); src["start"] != nil && src["start"] != 1.0 {
+				report(path, "%s is an excerpt. A page needs the whole file", text(c, "path"))
 			}
 		case "slider":
 			lo, hi, v := c["min"].(float64), c["max"].(float64), c["value"].(float64)
@@ -543,7 +549,7 @@ func changed(before, after object) []string {
 	out := []string{}
 	walk(list(after, "components"), "", func(c object, _ string) {
 		old := component(before, text(c, "id"))
-		if old == nil || !reflect.DeepEqual(shallow(old), shallow(c)) {
+		if old == nil || !reflect.DeepEqual(shallow(old), shallow(c)) || text(c, "type") == "html" && page(before, c) != page(after, c) {
 			out = append(out, text(c, "id"))
 		}
 	})
@@ -553,6 +559,12 @@ func changed(before, after object) []string {
 		}
 	}
 	return out
+}
+
+func page(doc, c object) string {
+	sources, _ := doc["sources"].(object)
+	src, _ := sources[text(c, "path")].(object)
+	return text(src, "text")
 }
 
 // shallow drops a tab's contents, whose own components are compared separately.
@@ -603,7 +615,13 @@ func reconcile(ui, doc object, revision int) object {
 	if h, ok := ui["highlight"].(object); ok && !exists(h) {
 		patch["highlight"] = nil
 	}
-	for _, section := range []string{"tabs", "inputs", "views", "code", "open"} {
+	notes, _ := ui["notes"].(object)
+	for id, v := range notes {
+		if note, ok := v.(object); !ok || !exists(note) {
+			drop("notes", id)
+		}
+	}
+	for _, section := range []string{"tabs", "inputs", "views", "code", "open", "edits", "picking", "sizes"} {
 		m, _ := ui[section].(object)
 		for id, v := range m {
 			c := component(doc, id)

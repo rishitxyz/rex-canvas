@@ -34,11 +34,12 @@ const usage = `Rex Canvas: interactive panes that agents build and update.
 
 Documents and patches are JSON files. Use - to read stdin.
 
-  open FILE                  show a document in this tab's canvas pane
+  open FILE                  show a document in this tab's canvas pane. An
+                             HTML file shows as a page that follows each save
   show [CANVAS]              reopen the pane, or switch it to another canvas
   close                      close this tab's pane; the canvas is kept
 
-  state                      selection, tabs, inputs and components
+  state                      selection, notes, adjustments, tabs and inputs
   get [COMPONENT]            one component, or the whole document
   events                     follow activity as JSON lines
 
@@ -47,7 +48,8 @@ Documents and patches are JSON files. Use - to read stdin.
   remove COMPONENT           remove a component
   patch FILE                 apply several steps as one change
   set SLIDER VALUE           move a slider
-  highlight COMPONENT [ITEM] point at a component, item, path:line or --row N
+  highlight COMPONENT [ITEM] point at a component, item, path:line, --row N, or
+                             in a page, a CSS selector
 
   list                       every canvas
   history                    versions of a canvas
@@ -263,7 +265,7 @@ func init() {
 		"open":      {1, 1, "open FILE", (*session).open},
 		"show":      {0, 1, "show [CANVAS]", (*session).reshow},
 		"close":     {0, 0, "close", (*session).close},
-		"state":     {0, 0, "state", simple("state", nil)},
+		"state":     {0, 0, "state", (*session).state},
 		"get":       {0, 1, "get [COMPONENT]", simple("get", func(s *session, p object) error { p["component"] = s.arg(0); return nil })},
 		"events":    {0, 0, "events", (*session).events},
 		"update":    {2, 2, "update COMPONENT FILE", (*session).update},
@@ -308,6 +310,30 @@ func simple(method string, fill func(*session, object) error) func(*session) err
 			}
 		}
 		return s.print(method, p)
+	}
+}
+
+// state waits a moment for an open pane to catch up with the last change, so
+// the line numbers in a selection match the file.
+func (s *session) state() error {
+	id, err := s.target()
+	if err != nil {
+		return err
+	}
+	var out object
+	for end := time.Now().Add(1500 * time.Millisecond); ; time.Sleep(40 * time.Millisecond) {
+		if err := s.call("state", object{"canvas": id}, &out); err != nil {
+			return err
+		}
+		sel, _ := out["selection"].(object)
+		behind := sel["pending"] == true && len(list(out, "panes")) > 0
+		for _, p := range objects(out, "panes") {
+			behind = behind || p["revision"] != out["revision"]
+		}
+		if !behind || time.Now().After(end) {
+			return show(out)
+		}
+		out = nil
 	}
 }
 
@@ -407,7 +433,7 @@ func (s *session) open() error {
 
 func (s *session) openDoc(doc object) error {
 	var out opened
-	if err := s.call("open", object{"doc": doc, "origin": s.origin, "project": s.project, "new": s.isNew, "fresh": s.fresh}, &out); err != nil {
+	if err := s.call("open", object{"doc": doc, "files": followed, "origin": s.origin, "project": s.project, "new": s.isNew, "fresh": s.fresh}, &out); err != nil {
 		return err
 	}
 	if !s.headless {
@@ -524,7 +550,7 @@ func (s *session) patch(ops []Op) error {
 func (s *session) change(id string, ops []Op) (opened, error) {
 	var out opened
 	action := os.Args[1]
-	if err := s.call("patch", object{"canvas": id, "base": s.base, "ops": ops, "origin": s.origin, "action": action}, &out); err != nil {
+	if err := s.call("patch", object{"canvas": id, "base": s.base, "ops": ops, "files": followed, "origin": s.origin, "action": action}, &out); err != nil {
 		return out, err
 	}
 	var panes []Pane
@@ -538,6 +564,62 @@ func (s *session) change(id string, ops []Op) (opened, error) {
 		}
 	}
 	return out, nil
+}
+
+// followed maps source names to the files behind them, for sources read whole.
+// The runtime follows the ones that pages show.
+var followed = map[string]string{}
+
+// addPages finds the file behind each page that doesn't name a source, so
+// {"type":"html","id":"a","path":"a.html"} is enough.
+func addPages(components []any, sources object, dir string) object {
+	walk(components, "", func(c object, _ string) {
+		file := text(c, "path")
+		if text(c, "type") != "html" || file == "" || sources[file] != nil {
+			return
+		}
+		at := file
+		if !filepath.IsAbs(at) {
+			at = filepath.Join(dir, at)
+		}
+		if _, err := os.Stat(at); err != nil {
+			return // It may already be in the canvas. If not, checking the document says so.
+		}
+		if sources == nil {
+			sources = object{}
+		}
+		sources[file] = object{"file": file}
+	})
+	return sources
+}
+
+// pageDoc makes a canvas that shows one HTML file. Its name is the file's path
+// in the project, so opening the file again finds the same canvas.
+func pageDoc(file string, raw []byte) object {
+	name := "page.html"
+	if file != "-" {
+		at, _ := filepath.Abs(file)
+		at = resolved(at)
+		name = filepath.Base(at)
+		if rel, err := filepath.Rel(resolved(projectOf(filepath.Dir(at))), at); err == nil && filepath.IsLocal(rel) {
+			name = filepath.ToSlash(rel)
+		}
+		followed[name] = at
+	}
+	return object{"title": name, "components": []any{object{"type": "html", "id": "page", "path": name}},
+		"sources": object{name: object{"text": string(raw)}}}
+}
+
+func resolved(path string) string {
+	if real, err := filepath.EvalSymlinks(path); err == nil {
+		return real
+	}
+	return path
+}
+
+func isPage(file string, raw []byte) bool {
+	ext := strings.ToLower(filepath.Ext(file))
+	return ext == ".html" || ext == ".htm" || file == "-" && strings.HasPrefix(strings.TrimSpace(string(raw)), "<")
 }
 
 // loadSources fills in sources given as {"file": "a.py", "lines": "10-80"}, so
@@ -558,11 +640,14 @@ func loadSources(sources object, files fs.FS, dir string) error {
 				file = filepath.Join(dir, file)
 			}
 			raw, err = os.ReadFile(file)
+			if at, err := filepath.Abs(file); err == nil && text(src, "lines") == "" {
+				followed[name] = resolved(at)
+			}
 		}
 		if err != nil {
 			return fail("not_found", "sources/%s: can't read %s", name, file)
 		}
-		if !utf8.Valid(raw) || len(raw) > 2<<20 {
+		if !utf8.Valid(raw) || len(raw) > maxSource {
 			return fail("invalid", "sources/%s: %s isn't a text file under 2 MB", name, file)
 		}
 		first, body := 1, string(raw)
@@ -598,11 +683,24 @@ func readDoc(file string) (object, error) {
 	if err != nil {
 		return nil, err
 	}
+	if isPage(file, raw) {
+		if !utf8.Valid(raw) || len(raw) > maxSource {
+			return nil, fail("invalid", "%s isn't a text file under 2 MB", file)
+		}
+		if strings.TrimSpace(string(raw)) == "" {
+			return nil, fail("invalid", "%s is empty", file)
+		}
+		doc := pageDoc(file, raw)
+		return doc, validate(doc)
+	}
 	var doc object
 	if err := decode(raw, &doc); err != nil {
 		return nil, err
 	}
 	sources, _ := doc["sources"].(object)
+	if sources = addPages(list(doc, "components"), sources, folder(file)); sources != nil {
+		doc["sources"] = sources
+	}
 	if err := loadSources(sources, nil, folder(file)); err != nil {
 		return nil, err
 	}
@@ -626,7 +724,7 @@ func (s *session) update() error {
 	if err := decode(raw, &with); err != nil {
 		return err
 	}
-	return s.patch([]Op{{Update: s.args[0], With: with}})
+	return s.load([]Op{{Update: s.args[0], With: with}}, s.args[1])
 }
 
 // appendTo accepts one component, a list of them, or components with sources.
@@ -651,13 +749,10 @@ func (s *session) appendTo() error {
 		op.Append = list(v, "components")
 		op.Sources, _ = v["sources"].(object)
 	}
-	if err := loadSources(op.Sources, nil, folder(s.args[0])); err != nil {
-		return err
-	}
 	if len(op.Append) == 0 {
 		return fail("invalid", "There are no components to append")
 	}
-	return s.patch([]Op{op})
+	return s.load([]Op{op}, s.args[0])
 }
 
 // patchFile accepts a list of steps, or {"base": N, "steps": [...]}.
@@ -686,8 +781,18 @@ func (s *session) patchFile() error {
 	if len(ops) == 0 {
 		return fail("invalid", "The patch has no steps")
 	}
-	for _, op := range ops {
-		if err := loadSources(op.Sources, nil, folder(s.args[0])); err != nil {
+	return s.load(ops, s.args[0])
+}
+
+// load reads the files a patch names, then applies it.
+func (s *session) load(ops []Op, file string) error {
+	for i := range ops {
+		pages := ops[i].Append
+		if with := ops[i].With; text(with, "path") != "" {
+			pages = append(pages, object{"type": "html", "path": with["path"]})
+		}
+		ops[i].Sources = addPages(pages, ops[i].Sources, folder(file))
+		if err := loadSources(ops[i].Sources, nil, folder(file)); err != nil {
 			return err
 		}
 	}
@@ -768,7 +873,7 @@ func exportHTML(doc object) string {
 	cited := object{}
 	sources, _ := doc["sources"].(object)
 	walk(list(doc, "components"), "", func(c object, _ string) {
-		if text(c, "type") == "source" {
+		if text(c, "type") == "source" || text(c, "type") == "html" {
 			cited[text(c, "path")] = sources[text(c, "path")]
 		}
 		for _, key := range itemLists {

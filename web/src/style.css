@@ -182,3 +182,32 @@ figure + figure { margin-top: 12px; } figcaption { font-size: 13px; font-weight:
 .below { position: sticky; bottom: 10px; align-self: center; margin-top: -40px; z-index: 6; background: var(--ink) !important; color: var(--paper); border-color: var(--ink); border-radius: 16px; padding: 5px 14px; max-width: 90%; }
 @media (max-width: 420px) { .slider { grid-template-columns: 1fr auto; } .slider input { grid-column: 1 / -1; grid-row: 2; } #page { padding-inline: 12px; } }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; } }
+
+#page[data-fill="true"] { display: flex; flex-direction: column; overflow: hidden; padding-bottom: 12px; }
+#page[data-fill="true"] header { margin-bottom: 6px; } #page[data-fill="true"] h1 { font-size: 14px; }
+#page[data-fill="true"] :is(main, section, [role="tabpanel"], .preview) { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+#page[data-fill="true"] .preview-room { flex: 1; height: auto; min-height: 60px; }
+.preview-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin-bottom: 8px; }
+.preview-tools select { margin-left: auto; padding: 4px 6px; font-size: 13px; border: 1px solid var(--line); border-radius: 6px; background: var(--raised); }
+.preview-tools button[aria-pressed="true"] { background: var(--s1); border-color: var(--s1); color: #fff; font-weight: 550; }
+.preview-room { position: relative; height: var(--height); overflow: hidden; border: 1px solid var(--line); border-radius: 8px; background: var(--raised); }
+.preview-stage { position: absolute; top: 0; transform-origin: 0 0; }
+.preview-stage iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; background: #fff; color-scheme: light; }
+.preview-stage iframe.waiting { opacity: 0; pointer-events: none; }
+.wrong { margin-bottom: 8px; font-size: 13px; } .wrong summary { cursor: pointer; color: var(--bad); } .wrong ul { margin: 4px 0 0; padding-left: 18px; } .wrong li { overflow-wrap: anywhere; }
+.crumbs { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px; font: 12px/1.6 var(--mono); }
+.inspector .crumbs button { border: 0; background: none; padding: 0 2px; font: inherit; color: var(--muted); } .inspector .crumbs button:hover { color: var(--ink); text-decoration: underline; }
+.crumbs button::after { content: " ›"; color: var(--muted); }
+.styled { display: flex; flex-wrap: wrap; gap: 2px 14px; align-items: baseline; font-size: 13px; color: var(--muted); }
+.adjust { width: 100%; display: grid; grid-template-columns: repeat(auto-fit, minmax(270px, 1fr)); gap: 6px 26px; padding: 4px 0; }
+.adjust label { display: grid; grid-template-columns: 9.6em 1fr 58px; align-items: center; gap: 10px; font-size: 13px; }
+.adjust > button { justify-self: start; }
+.adjust :is(input[type="number"], input[type="text"], select) { width: 100%; min-width: 0; padding: 3px 5px; font-size: 12.5px; border: 1px solid var(--line); border-radius: 5px; background: var(--paper); }
+.adjust label:has(input[type="color"]) { grid-template-columns: 9.6em 34px 1fr; } .adjust input[type="color"] { width: 34px; height: 24px; padding: 1px; border: 1px solid var(--line); border-radius: 5px; background: var(--paper); }
+.note-box { width: 100%; display: flex; flex-direction: column; gap: 6px; } .note-box label { font-size: 13px; color: var(--muted); }
+.note-box textarea { width: 100%; resize: vertical; padding: 7px 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--paper); }
+.tray { display: flex; align-items: start; justify-content: space-between; gap: 10px; }
+.tray details { min-width: 0; flex: 1; } .tray summary { cursor: pointer; padding: 4px 0; font-size: 13px; }
+.tray ol { margin: 2px 0 0; padding-left: 20px; max-height: 130px; overflow: auto; font-size: 13px; } .tray li > button:first-child { border: 0; background: none; padding: 2px 4px; text-align: left; overflow-wrap: anywhere; } .tray li b { font-weight: 550; }
+.body { flex-shrink: 1; } .actions, .tray { flex-shrink: 0; }
+@media (max-width: 420px) { .adjust { grid-template-columns: 1fr; } .adjust label { grid-template-columns: 7.5em 1fr 54px; } }

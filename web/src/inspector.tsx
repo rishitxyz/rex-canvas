@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
 import { Markdown } from './basics.tsx'
+import { Adjust, describe, NoteBox, noteOn, pending, sent, Tray } from './changes.tsx'
+import { chooseParent } from './preview.tsx'
 import { Code } from './source.tsx'
 import { act, find, get, openSource, request, select, useStore } from './store.ts'
-import type { Component, Edge, Item, Selection, SourceRef } from './types.ts'
+import type { Component, Edge, ElementData, Item, Selection, SourceRef } from './types.ts'
 
 type Detail = { kind?: string; text?: string; details?: string; source?: SourceRef; edges?: Edge[]; facts?: [string, string][] }
 
@@ -14,6 +16,7 @@ function look(c: Component | undefined, s: Selection): Detail {
       const n: Item | Edge | undefined = c.nodes.find(n => n.id === s.item) ?? c.edges.find(e => e.id === s.item)
       return { ...(n as Item), edges: c.edges.filter(e => e.from === s.item || e.to === s.item) }
     }
+    case 'html': return { source: (s.data as unknown as ElementData | undefined)?.source }
     case 'sequence': return c.messages.find(m => m.id === s.item) ?? {}
     case 'source': {
       const m = /^(.+):(\d+)(?:-(\d+))?$/.exec(s.item)
@@ -54,7 +57,7 @@ function Draft() {
     const r = await request('deliver', { canvas: get().canvas, mode, text: draft.text })
     setBusy(false)
     if (r.error) setNote(r.error.message)
-    else act({ draft: null }, true)
+    else act({ draft: null, ...(draft.sends ? sent(get().ui) : {}) }, true)
   }
   return (
     <div className="draft">
@@ -80,20 +83,27 @@ export function Inspector() {
   const live = useStore(x => x.live)
   const [more, setMore] = useState(false)
   const [peek, setPeek] = useState(false)
+  const [at, setAt] = useState<SourceRef | null>(null)
+  const [noting, setNoting] = useState(false)
+  const [adjusting, setAdjusting] = useState(false)
+  const note = useStore(x => (x.ui.selection ? noteOn(x.ui, x.ui.selection)?.[1] : undefined))
   const key = s ? `${s.component}/${s.item}` : ''
-  useEffect(() => { setMore(false); setPeek(false) }, [key])
+  useEffect(() => { setMore(false); setPeek(false); setAt(null); setNoting(false) }, [key])
 
+  const waiting = useStore(x => { const n = pending(x.ui); return n.notes + n.edits > 0 })
   if (!s) {
     if (draft?.open) return <aside className="inspector" aria-label="Message"><Draft /></aside>
-    if (lost) return <aside className="inspector" role="status"><div className="bar"><p>{lost.label ?? lost.item} was removed in v{lost.revision}, so it’s no longer selected.</p><button className="close" aria-label="Dismiss" onClick={() => act({ lost: null }, true)}>×</button></div></aside>
+    if (live && waiting && !lost) return <aside className="inspector" aria-label="Notes"><Tray /></aside>
+    if (lost) return <aside className="inspector" role="status"><div className="bar"><p>{lost.label ?? lost.item} {find(doc?.components ?? [], lost.component)?.type === 'html' ? 'isn’t on the page any more' : 'was removed'} in v{lost.revision}, so it’s no longer selected.</p><button className="close" aria-label="Dismiss" onClick={() => act({ lost: null }, true)}>×</button></div></aside>
     return null
   }
   const c = find(doc?.components ?? [], s.component)
   const d = look(c, s)
   const label = s.label ?? s.item
+  const page = c?.type === 'html' ? (s.data as unknown as ElementData | undefined) : undefined
   const expandable = !!d.details || !!d.edges?.length
   const ask = () => {
-    const about = `About “${label}” (${s.component}/${s.item} in canvas ${get().canvas}, v${get().revision}): `
+    const about = page ? `About ${describe(s)}, in canvas ${get().canvas} v${get().revision}: ` : `About “${label}” (${s.component}/${s.item} in canvas ${get().canvas}, v${get().revision}): `
     // Keep a draft the user already started, even when they select something else.
     act({ draft: { open: true, text: draft?.text ? draft.text : about } }, true)
   }
@@ -110,21 +120,32 @@ export function Inspector() {
         {d.text && <p>{d.text}</p>}
         {!!d.facts?.length && <dl className="facts">{d.facts.map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>}
         {d.source && c?.type !== 'source' && <button className="cite" onClick={() => { if (!openSource(d.source!)) setPeek(true) }}>{place(d.source)}</button>}
+        {page && <>
+          <nav className="crumbs" aria-label="Parents">{page.path.map(p => <button key={p.item} onClick={() => chooseParent(s.component, p.item, p.label)}>{p.label}</button>)}<span>{page.element}</span></nav>
+          <p className="aside">{page.size.width} × {page.size.height}{page.generated ? '. A script made this, so the line is for the closest part of the file.' : ''}</p>
+          {page.rules.some(r => r.source && r.sets) && <p className="styled">Styled by {page.rules.filter(r => r.source && r.sets).slice(-4).map(r => <button key={`${r.selector} ${r.source!.line}`} className="cite" onClick={() => { setPeek(true); setAt(r.source!) }}>{r.selector}, line {r.source!.line}</button>)}</p>}
+          {adjusting && <Adjust s={s} />}
+        </>}
+        {noting && <NoteBox s={s} done={() => setNoting(false)} />}
+        {note?.text && !noting && <p><b>Your note:</b> {note.text}</p>}
         {more && d.details && <Markdown text={d.details} />}
         {more && !!d.edges?.length && c?.type === 'graph' && c.nodes.some(n => n.id === s.item) && (
           <ul className="links">{d.edges.map(e => (
             <li key={e.id}><button onClick={() => select({ component: s.component, item: other(e), label: name(other(e)) })}>
               {e.from === s.item ? 'To' : 'From'} <b>{name(other(e))}</b>{e.label ? `: ${e.label}` : ''}</button></li>))}</ul>
         )}
-        {peek && text && <Code path={d.source!.path} source={text} range={d.source} />}
+        {peek && text && <Code path={d.source!.path} source={text} range={at ?? d.source} />}
       </div>
       {draft?.open ? <Draft /> : (
         <div className="actions">
           {live && <button className="primary" onClick={ask}>{draft?.text ? 'Continue message' : 'Ask agent'}</button>}
-          {d.source && c?.type !== 'source' && <button onClick={() => { if (!openSource(d.source!)) setPeek(!peek) }}>View code</button>}
+          {live && !noting && <button onClick={() => setNoting(true)}>{note?.text ? 'Edit note' : 'Add note'}</button>}
+          {live && page && <button aria-expanded={adjusting} onClick={() => setAdjusting(!adjusting)}>Adjust</button>}
+          {d.source && c?.type !== 'source' && <button onClick={() => { setAt(null); if (page || !openSource(d.source!)) setPeek(!peek) }}>View code</button>}
           {expandable && <button aria-expanded={more} onClick={() => setMore(!more)}>{more ? 'Collapse' : 'Expand'}</button>}
         </div>
       )}
+      {!draft?.open && <Tray />}
     </aside>
   )
 }

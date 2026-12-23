@@ -35,7 +35,16 @@ type Canvas struct {
 	Doc      object
 	UI       object
 	Origin   Origin
+	Files    map[string]File
 	Updated  time.Time
+}
+
+// File is where a page came from. It stays out of the document, so exports
+// don't carry local paths. Seen is a hash of the contents last taken from it.
+type File struct {
+	Path    string `json:"path"`
+	Seen    string `json:"seen"`
+	Problem string `json:"problem,omitempty"`
 }
 
 type Version struct {
@@ -61,24 +70,36 @@ func openStore(dir string) (*Store, error) {
 		CREATE TABLE IF NOT EXISTS versions (
 			canvas TEXT NOT NULL REFERENCES canvases(id) ON DELETE CASCADE, revision INTEGER NOT NULL,
 			doc TEXT NOT NULL, action TEXT NOT NULL, changed TEXT NOT NULL, at INTEGER NOT NULL,
-			PRIMARY KEY (canvas, revision));
-		PRAGMA user_version = 1;`)
-	return &Store{db}, err
+			PRIMARY KEY (canvas, revision));`)
+	if err != nil {
+		return nil, err
+	}
+	var version int
+	if err := db.QueryRow(`PRAGMA user_version`).Scan(&version); err != nil {
+		return nil, err
+	}
+	if version < 2 {
+		if _, err := db.Exec(`BEGIN; ALTER TABLE canvases ADD COLUMN files TEXT NOT NULL DEFAULT '{}'; PRAGMA user_version = 2; COMMIT;`); err != nil {
+			return nil, err
+		}
+	}
+	return &Store{db}, nil
 }
 
 func pack(v any) string { raw, _ := json.Marshal(v); return string(raw) }
 
-const columns = `id, project, revision, doc, ui, origin, updated`
+const columns = `id, project, revision, doc, ui, origin, files, updated`
 
 func scan(row interface{ Scan(...any) error }) (*Canvas, error) {
 	var c Canvas
-	var doc, ui, origin string
+	var doc, ui, origin, files string
 	var at int64
-	if err := row.Scan(&c.ID, &c.Project, &c.Revision, &doc, &ui, &origin, &at); err != nil {
+	if err := row.Scan(&c.ID, &c.Project, &c.Revision, &doc, &ui, &origin, &files, &at); err != nil {
 		return nil, err
 	}
 	c.Updated = time.UnixMilli(at)
-	return &c, errors.Join(json.Unmarshal([]byte(doc), &c.Doc), json.Unmarshal([]byte(ui), &c.UI), json.Unmarshal([]byte(origin), &c.Origin))
+	return &c, errors.Join(json.Unmarshal([]byte(doc), &c.Doc), json.Unmarshal([]byte(ui), &c.UI), json.Unmarshal([]byte(origin), &c.Origin),
+		json.Unmarshal([]byte(files), &c.Files))
 }
 
 func (s *Store) get(id string) (*Canvas, error) {
@@ -128,10 +149,10 @@ func (s *Store) save(c *Canvas, version *Version) error {
 	}
 	defer tx.Rollback()
 	doc := pack(c.Doc)
-	if _, err := tx.Exec(`INSERT INTO canvases (id, project, revision, doc, ui, origin, window, updated) VALUES (?,?,?,?,?,?,?,?)
+	if _, err := tx.Exec(`INSERT INTO canvases (id, project, revision, doc, ui, origin, files, window, updated) VALUES (?,?,?,?,?,?,?,?,?)
 		ON CONFLICT(id) DO UPDATE SET project=excluded.project, revision=excluded.revision, doc=excluded.doc, ui=excluded.ui,
-		origin=excluded.origin, window=excluded.window, updated=excluded.updated`,
-		c.ID, c.Project, c.Revision, doc, pack(c.UI), pack(c.Origin), c.Origin.Window, at); err != nil {
+		origin=excluded.origin, files=excluded.files, window=excluded.window, updated=excluded.updated`,
+		c.ID, c.Project, c.Revision, doc, pack(c.UI), pack(c.Origin), pack(c.Files), c.Origin.Window, at); err != nil {
 		return err
 	}
 	if version != nil {
@@ -198,4 +219,18 @@ func slug(title string) string {
 		return "canvas"
 	}
 	return s
+}
+
+func (s *Store) files(id string) (map[string]File, error) {
+	var raw string
+	if err := s.db.QueryRow(`SELECT files FROM canvases WHERE id = ?`, id).Scan(&raw); err != nil {
+		return nil, err
+	}
+	var files map[string]File
+	return files, json.Unmarshal([]byte(raw), &files)
+}
+
+func (s *Store) saveFiles(c *Canvas) error {
+	_, err := s.db.Exec(`UPDATE canvases SET files = ? WHERE id = ?`, pack(c.Files), c.ID)
+	return err
 }

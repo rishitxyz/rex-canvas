@@ -3,19 +3,12 @@ import { after, before, describe, test } from 'node:test'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { Browser } from 'playwright'
-import { launch, Pane } from './pane.ts'
+import { launch, Pane, until } from './pane.ts'
 
 let browser: Browser
 before(async () => { browser = await launch() })
 after(() => browser.close())
 
-async function until(what: string, check: () => Promise<boolean>) {
-  for (let i = 0; i < 80; i++) {
-    if (await check()) return
-    await new Promise(r => setTimeout(r, 50))
-  }
-  assert.fail(`Timed out waiting until ${what}`)
-}
 const node = (p: Pane, name: string) => p.page.locator('.react-flow__node', { hasText: name })
 const metric = (p: Pane, id: string, m: string) => p.page.locator(`#c-${id} [data-metric="${m}"] dd`).innerText()
 

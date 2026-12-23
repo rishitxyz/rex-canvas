@@ -6,11 +6,13 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"maps"
 	"net"
 	"os"
 	"os/signal"
 	"path/filepath"
 	"slices"
+	"strings"
 	"sync"
 	"syscall"
 	"time"
@@ -84,6 +86,7 @@ type Server struct {
 	seq     int64
 	stop    func()
 	idle    time.Time
+	stats   map[string]string // How each followed file looked last time, by canvas and name.
 }
 
 func home() string {
@@ -120,12 +123,17 @@ func serve() error {
 		return err
 	}
 	signal.Ignore(syscall.SIGHUP)
-	s := &Server{store: store, clients: map[*client]bool{}, viewer: viewerHTML, build: buildID(), idle: time.Now()}
+	s := &Server{store: store, clients: map[*client]bool{}, viewer: viewerHTML, build: buildID(), idle: time.Now(), stats: map[string]string{}}
 	s.stop = sync.OnceFunc(func() { listener.Close() })
 	signals := make(chan os.Signal, 1)
 	signal.Notify(signals, syscall.SIGTERM, syscall.SIGINT)
 	go func() { <-signals; s.stop() }()
 	go s.quitWhenIdle(30 * time.Minute)
+	go func() {
+		for range time.Tick(200 * time.Millisecond) {
+			s.follow()
+		}
+	}()
 	for {
 		conn, err := listener.Accept()
 		if errors.Is(err, net.ErrClosed) {
@@ -219,31 +227,32 @@ func (s *Server) talk(conn net.Conn) {
 }
 
 type params struct {
-	Role      string   `json:"role"`
-	Block     string   `json:"block"`
-	Window    string   `json:"window"`
-	Canvas    string   `json:"canvas"`
-	Project   string   `json:"project"`
-	Origin    *Origin  `json:"origin"`
-	Doc       object   `json:"doc"`
-	Fresh     bool     `json:"fresh"`
-	New       bool     `json:"new"`
-	Base      int      `json:"base"`
-	Ops       []Op     `json:"ops"`
-	Action    string   `json:"action"`
-	Component string   `json:"component"`
-	Item      string   `json:"item"`
-	Value     float64  `json:"value"`
-	Revision  int      `json:"revision"`
-	Other     int      `json:"other"`
-	Patch     object   `json:"patch"`
-	Problems  []string `json:"problems"`
-	Visible   bool     `json:"visible"`
-	Width     int      `json:"width"`
-	Height    int      `json:"height"`
-	Path      string   `json:"path"`
-	Mode      string   `json:"mode"`
-	Text      string   `json:"text"`
+	Role      string            `json:"role"`
+	Block     string            `json:"block"`
+	Window    string            `json:"window"`
+	Canvas    string            `json:"canvas"`
+	Project   string            `json:"project"`
+	Origin    *Origin           `json:"origin"`
+	Doc       object            `json:"doc"`
+	Files     map[string]string `json:"files"`
+	Fresh     bool              `json:"fresh"`
+	New       bool              `json:"new"`
+	Base      int               `json:"base"`
+	Ops       []Op              `json:"ops"`
+	Action    string            `json:"action"`
+	Component string            `json:"component"`
+	Item      string            `json:"item"`
+	Value     float64           `json:"value"`
+	Revision  int               `json:"revision"`
+	Other     int               `json:"other"`
+	Patch     object            `json:"patch"`
+	Problems  []string          `json:"problems"`
+	Visible   bool              `json:"visible"`
+	Width     int               `json:"width"`
+	Height    int               `json:"height"`
+	Path      string            `json:"path"`
+	Mode      string            `json:"mode"`
+	Text      string            `json:"text"`
 }
 
 // A pane shows a page, so it may only report what the user did there.
@@ -359,6 +368,12 @@ func (s *Server) handle(c *client, f Frame) (any, error) {
 	if err != nil {
 		return nil, err
 	}
+	// An agent that just saved a page expects to see that version here.
+	if len(canvas.Files) > 0 && slices.Contains([]string{"state", "get", "patch"}, f.Method) {
+		if err := s.sync(canvas, false); err != nil {
+			return nil, err
+		}
+	}
 	switch f.Method {
 	case "state":
 		return s.state(canvas), nil
@@ -380,6 +395,7 @@ func (s *Server) handle(c *client, f Frame) (any, error) {
 			return nil, err
 		}
 		s.adopt(canvas, p.Origin)
+		canvas.bind(next, p.Files)
 		return s.commit(canvas, next, p.Action)
 	case "restore":
 		doc, err := s.store.version(canvas.ID, p.Revision)
@@ -480,6 +496,8 @@ func (s *Server) open(p params) (any, error) {
 			if p.Fresh {
 				existing.UI = object{}
 			}
+			existing.Files = nil
+			existing.bind(p.Doc, p.Files)
 			result, err := s.commit(existing, p.Doc, "open")
 			if err == nil && p.Fresh {
 				err = s.pushAll(existing, nil, nil)
@@ -492,6 +510,7 @@ func (s *Server) open(p params) (any, error) {
 	if p.Origin != nil {
 		canvas.Origin = *p.Origin
 	}
+	canvas.bind(p.Doc, p.Files)
 	return s.commit(canvas, p.Doc, "open")
 }
 
@@ -510,6 +529,12 @@ func (s *Server) fresh(c *Canvas, base int) error {
 	then, err := s.store.version(c.ID, base)
 	if err != nil {
 		return err
+	}
+	// Saving a page doesn't make a change to the canvas around it out of date.
+	if versions, err := s.store.versions(c.ID); err != nil {
+		return err
+	} else if !slices.ContainsFunc(versions, func(v Version) bool { return v.Revision > base && !strings.HasPrefix(v.Action, "save ") }) {
+		return nil
 	}
 	since := changed(then, c.Doc)
 	return &Failure{Code: "stale_revision", Data: object{"current": c.Revision, "base": base, "changed": since},
@@ -579,7 +604,7 @@ func (s *Server) agentDid(c *Canvas, patch object) (any, error) {
 	return object{"canvas": c.ID, "revision": c.Revision}, nil
 }
 
-var uiKeys = []string{"selection", "lost", "tabs", "inputs", "views", "code", "open", "draft", "scroll"}
+var uiKeys = []string{"selection", "lost", "tabs", "inputs", "views", "code", "open", "draft", "scroll", "notes", "edits", "picking", "sizes"}
 
 func (s *Server) userDid(from *client, p params) error {
 	if p.Canvas != from.canvas {
@@ -593,6 +618,9 @@ func (s *Server) userDid(from *client, p params) error {
 		if !slices.Contains(uiKeys, key) {
 			return fail("protocol", "%q isn't part of the interface state", key)
 		}
+	}
+	if p.Patch["selection"] != nil {
+		delete(c.UI, "selection") // A new one replaces it, and keeps nothing about the last thing.
 	}
 	c.UI = mergeUI(c.UI, clone(p.Patch))
 	// The pane may not know yet that a component is gone.
@@ -610,6 +638,12 @@ func (s *Server) userDid(from *client, p params) error {
 	}
 	if inputs, ok := p.Patch["inputs"]; ok {
 		s.emit(c, "input", object{"inputs": inputs})
+	}
+	if _, ok := p.Patch["notes"]; ok {
+		s.emit(c, "notes", object{"notes": notes(c)})
+	}
+	if _, ok := p.Patch["edits"]; ok {
+		s.emit(c, "adjustments", object{"adjustments": adjustments(c)})
 	}
 	if tabs, ok := p.Patch["tabs"]; ok {
 		s.emit(c, "tab", object{"tabs": tabs})
@@ -636,6 +670,9 @@ func selection(c *Canvas) any {
 	out := clone(sel)
 	found := component(c.Doc, text(sel, "component"))
 	out["type"] = found["type"]
+	if text(found, "type") == "html" {
+		return element(out)
+	}
 	item := text(sel, "item")
 	for _, key := range itemLists {
 		for _, x := range objects(found, key) {
@@ -665,6 +702,55 @@ func selection(c *Canvas) any {
 	}
 	if links != nil {
 		out["edges"] = links
+	}
+	return out
+}
+
+// element flattens what a page reported and drops what only the pane needs.
+func element(o object) object {
+	data, _ := o["data"].(object)
+	delete(o, "data")
+	for k, v := range data {
+		if k != "ref" && k != "path" {
+			o[k] = v
+		}
+	}
+	return o
+}
+
+// notes lists what the user wrote on parts of the canvas, oldest first.
+func notes(c *Canvas) []object {
+	all, _ := c.UI["notes"].(object)
+	ids := slices.Sorted(maps.Keys(all))
+	var out []object
+	for _, id := range ids {
+		if n, ok := all[id].(object); ok && text(n, "text") != "" {
+			// The element has text of its own, so what the user wrote is the note.
+			one := clone(n)
+			delete(one, "text")
+			one = element(one)
+			one["note"] = n["text"]
+			out = append(out, one)
+		}
+	}
+	return out
+}
+
+// adjustments lists what the user changed by hand in a page. The file doesn't
+// have these changes yet.
+func adjustments(c *Canvas) []object {
+	all, _ := c.UI["edits"].(object)
+	var out []object
+	for _, id := range slices.Sorted(maps.Keys(all)) {
+		items, _ := all[id].(object)
+		for _, item := range slices.Sorted(maps.Keys(items)) {
+			if e, ok := items[item].(object); ok {
+				one := element(clone(e))
+				one["component"], one["item"] = id, item
+				delete(one, "styles")
+				out = append(out, one)
+			}
+		}
 	}
 	return out
 }
@@ -699,6 +785,15 @@ func (s *Server) state(c *Canvas) object {
 		if v, ok := c.UI[key]; ok {
 			out[key] = v
 		}
+	}
+	if all := notes(c); len(all) > 0 {
+		out["notes"] = all
+	}
+	if all := adjustments(c); len(all) > 0 {
+		out["adjustments"] = all
+	}
+	if len(c.Files) > 0 {
+		out["files"] = c.Files
 	}
 	if d, ok := c.UI["draft"].(object); ok && text(d, "text") != "" {
 		out["unsentDraft"] = true

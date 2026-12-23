@@ -3,6 +3,7 @@ import { createHighlighterCoreSync } from 'shiki/core'
 import { createJavaScriptRegexEngine } from 'shiki/engine/javascript'
 import bash from 'shiki/langs/bash.mjs'
 import go from 'shiki/langs/go.mjs'
+import html from 'shiki/langs/html.mjs'
 import json from 'shiki/langs/json.mjs'
 import lua from 'shiki/langs/lua.mjs'
 import python from 'shiki/langs/python.mjs'
@@ -18,12 +19,12 @@ import { isDark } from './theme.ts'
 import type { Source as SourceDoc, SourceRef, SourceText } from './types.ts'
 
 const shiki = createHighlighterCoreSync({
-  themes: [dark, bright], langs: [bash, go, json, lua, python, rust, sql, swift, tsx, yaml],
+  themes: [dark, bright], langs: [bash, go, html, json, lua, python, rust, sql, swift, tsx, yaml],
   engine: createJavaScriptRegexEngine({ forgiving: true }),
 })
 const endings: Record<string, string> = {
   sh: 'bash', bash: 'bash', zsh: 'bash', go: 'go', json: 'json', lua: 'lua', py: 'python', rs: 'rust', sql: 'sql', swift: 'swift',
-  ts: 'tsx', tsx: 'tsx', js: 'tsx', jsx: 'tsx', mjs: 'tsx', yml: 'yaml', yaml: 'yaml',
+  html: 'html', htm: 'html', css: 'css', ts: 'tsx', tsx: 'tsx', js: 'tsx', jsx: 'tsx', mjs: 'tsx', yml: 'yaml', yaml: 'yaml',
 }
 
 export const Code = memo(function Code({ path, source, range, tall, onLine }: {

@@ -1,5 +1,6 @@
 import { execFile } from 'node:child_process'
-import { existsSync, mkdtempSync, readdirSync, rmSync } from 'node:fs'
+import assert from 'node:assert/strict'
+import { existsSync, mkdtempSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { connect } from 'node:net'
 import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -18,6 +19,14 @@ export async function launch(): Promise<Browser> {
   return chromium.launch({ executablePath: join(cache, found ?? '', 'chrome-headless-shell-mac-arm64/chrome-headless-shell') })
 }
 
+export async function until(what: string, check: () => Promise<boolean>) {
+  for (let i = 0; i < 80; i++) {
+    if (await check()) return
+    await new Promise(r => setTimeout(r, 50))
+  }
+  assert.fail(`Timed out waiting until ${what}`)
+}
+
 export const themes = {
   dark: { background: '#0e141b', foreground: '#c9d4de' },
   light: { background: '#ffffff', foreground: '#191919' },
@@ -27,6 +36,11 @@ export const themes = {
 export class Pane {
   page!: Page
   errors: string[] = []
+  /** Pretend this agent opened the canvas, and answer for it when it's sent a message. */
+  agent = ''
+  answer = false
+  delivered: string[] = []
+  file = ''
   private socket: ReturnType<typeof connect> | null = null
   home: string
   canvas: string
@@ -36,6 +50,19 @@ export class Pane {
     const pane = new Pane(mkdtempSync(join(tmpdir(), 'rcv')), 'transcription-demo')
     await pane.cli('demo', '--no-pane')
     await pane.show(browser, size, theme)
+    return pane
+  }
+
+  /** Opens an HTML file the way an agent would. */
+  static async file(browser: Browser, html: string, size: { width: number; height: number }, theme: keyof typeof themes = 'dark', agent = '') {
+    const pane = new Pane(realpathSync(mkdtempSync(join(tmpdir(), 'rcv'))), 'mock-html')
+    pane.agent = agent
+    pane.file = join(pane.home, 'mock.html')
+    writeFileSync(pane.file, html)
+    await pane.cli('open', pane.file, '--no-pane')
+    await pane.show(browser, size, theme)
+    await pane.page.locator('.preview-stage iframe:not(.waiting)').waitFor()
+    await until('the page is drawn', async () => (await pane.state()).panes[0]?.revision === 1)
     return pane
   }
 
@@ -54,7 +81,14 @@ export class Pane {
     this.page.setDefaultTimeout(5000)
     this.page.on('pageerror', e => this.errors.push(e.message))
     this.page.on('console', m => { if (m.type() === 'error') this.errors.push(m.text()) })
-    await this.page.exposeFunction('canvasSend', (line: string) => { this.socket?.write(line + '\n') })
+    await this.page.exposeFunction('canvasSend', (line: string) => {
+      const f = JSON.parse(line)
+      if (f.method === 'deliver') {
+        this.delivered.push(f.params.text)
+        if (this.answer) return void this.receive(JSON.stringify({ v: 1, id: f.id, result: { delivered: true } }))
+      }
+      this.socket?.write(line + '\n')
+    })
     await this.page.goto(`file://${join(root, 'web/dist/viewer.html')}`)
     await this.link()
     await this.page.evaluate(c => (window as any).canvasHost.start(c), themes[theme])
@@ -73,12 +107,13 @@ export class Pane {
         rest = lines.pop()!
         for (const line of lines) {
           if (JSON.parse(line).id === 1) resolve()
-          else void this.page.evaluate(l => (window as any).canvasHost.receive(l), line).catch(() => {})
+          else this.receive(this.agent ? line.replace('"agent":""', `"agent":"${this.agent}"`) : line)
         }
       })
     })
   }
 
+  private receive(line: string) { void this.page.evaluate(l => (window as any).canvasHost.receive(l), line).catch(() => {}) }
   unlink() { this.socket?.destroy() }
   shot(name: string) { return this.page.screenshot({ path: join(root, 'web/test/shots', `${name}.png`), animations: 'disabled' }) }
 

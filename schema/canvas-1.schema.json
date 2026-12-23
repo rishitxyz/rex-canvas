@@ -70,7 +70,7 @@
       "type": "object",
       "required": ["type", "id"],
       "properties": {
-        "type": { "enum": ["markdown", "graph", "sequence", "source", "tabs", "slider", "simulation", "compare", "chart", "table"] },
+        "type": { "enum": ["markdown", "graph", "sequence", "source", "tabs", "slider", "simulation", "compare", "chart", "table", "html"] },
         "id": { "$ref": "#/$defs/id" },
         "title": { "type": "string" }
       },
@@ -84,8 +84,22 @@
         { "if": { "properties": { "type": { "const": "simulation" } } }, "then": { "$ref": "#/$defs/simulation" } },
         { "if": { "properties": { "type": { "const": "compare" } } }, "then": { "$ref": "#/$defs/compare" } },
         { "if": { "properties": { "type": { "const": "chart" } } }, "then": { "$ref": "#/$defs/chart" } },
-        { "if": { "properties": { "type": { "const": "table" } } }, "then": { "$ref": "#/$defs/table" } }
+        { "if": { "properties": { "type": { "const": "table" } } }, "then": { "$ref": "#/$defs/table" } },
+        { "if": { "properties": { "type": { "const": "html" } } }, "then": { "$ref": "#/$defs/html" } }
       ]
+    },
+    "html": {
+      "description": "A page the user can try, select elements in and adjust. It runs in a sandbox with no network, so everything must be in the one file.",
+      "required": ["path"],
+      "additionalProperties": false,
+      "properties": {
+        "type": true,
+        "id": true,
+        "title": true,
+        "path": { "type": "string", "description": "The page's key in sources. If it isn't there, the CLI adds the file at this path and follows it." },
+        "width": { "type": "integer", "minimum": 200, "maximum": 3000, "description": "Lay the page out at this width, such as 390 for a phone. Default: the pane's width." },
+        "height": { "type": "integer", "minimum": 120, "maximum": 4000, "description": "Height in the canvas. Ignored when the page is all the canvas shows. Default 480." }
+      }
     },
     "markdown": {
       "required": ["text"], "additionalProperties": false,

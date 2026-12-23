@@ -3,21 +3,22 @@ import { createRoot } from 'react-dom/client'
 import { Chart, Markdown, Sequence, Slider, Table, tabKeys } from './basics.tsx'
 import { Graph } from './graph.tsx'
 import { Inspector } from './inspector.tsx'
+import { Preview } from './preview.tsx'
+import { problems, report } from './report.ts'
 import { Compare, Simulation } from './simulation.tsx'
 import { Source } from './source.tsx'
-import { act, connected, flush, get, motion, receive, request, select, set, useStore } from './store.ts'
+import { act, connected, flush, get, motion, receive, select, set, useStore } from './store.ts'
 import { applyTheme } from './theme.ts'
 import type { Component, Tabs as TabsDoc } from './types.ts'
 
-const problems = new Map<string, string>()
 
 /** One broken component shouldn't take the canvas down. The agent hears about it. */
 class Guard extends ReactComponent<{ c: Component; children: ReactNode }, { error?: Error }> {
   state: { error?: Error } = {}
   static getDerivedStateFromError(error: Error) { return { error } }
-  componentDidCatch(error: Error) { problems.set(this.props.c.id, error.message) }
+  componentDidCatch(error: Error) { problems(this.props.c.id, [error.message]) }
   componentDidUpdate(before: { c: Component }) {
-    if (before.c !== this.props.c && this.state.error) { problems.delete(this.props.c.id); this.setState({ error: undefined }) }
+    if (before.c !== this.props.c && this.state.error) { problems(this.props.c.id, []); this.setState({ error: undefined }) }
   }
   render() {
     return this.state.error ? <p className="empty" role="alert">Couldn’t draw {this.props.c.id}: {this.state.error.message}</p> : this.props.children
@@ -40,6 +41,7 @@ const Tabs = memo(function Tabs({ c }: { c: TabsDoc }) {
 
 function Body({ c }: { c: Component }) {
   switch (c.type) {
+    case 'html': return <Preview c={c} />
     case 'markdown': return <Markdown text={c.text} />
     case 'graph': return <Graph c={c} />
     case 'sequence': return <Sequence c={c} />
@@ -101,7 +103,7 @@ function App() {
     if (!doc) return
     document.title = doc.title
     // Report after drawing, so "rendered" means it's really there.
-    if (live) void request('rendered', { canvas, revision, problems: [...problems].map(([id, m]) => `${id}: ${m}`) })
+    if (live) void report(canvas, revision)
   }, [doc, canvas, revision, live])
   useEffect(() => {
     if (!highlight) return
@@ -114,10 +116,15 @@ function App() {
     return () => removeEventListener('keydown', keys)
   }, [])
 
+  // Pages get the whole pane when that's all there is, or all each tab has.
+  const alone = (list: Component[]) => list.length === 1 && list[0]!.type === 'html'
+  const c = doc?.components[0]
+  const fill = !!doc && doc.components.length === 1 && (c!.type === 'html' || (c!.type === 'tabs' && c!.tabs.every(t => alone(t.components))))
+
   if (!doc) return <p className="empty waiting">Opening canvas…</p>
   return (
     <>
-      <div id="page" ref={page} onScroll={e => act({ scroll: { top: e.currentTarget.scrollTop } })}>
+      <div id="page" data-fill={fill} ref={page} onScroll={e => act({ scroll: { top: e.currentTarget.scrollTop } })}>
         <header><h1>{doc.title}</h1>{live && <span className="aside">v{revision}</span>}{doc.notice && <p>{doc.notice}</p>}</header>
         <main className="stack">{doc.components.length ? <List components={doc.components} key={canvas} /> : <p className="empty">This canvas is empty.</p>}</main>
       </div>

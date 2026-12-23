@@ -265,6 +265,14 @@ func TestUserStateSurvivesChangesAndRestarts(t *testing.T) {
 	if sel["label"] != "WebSocket" || sel["source"].(object)["line"] != 2.0 || state["inputs"].(object)["latency"] != 250.0 || state["revision"] != 2.0 {
 		t.Fatalf("%v", state)
 	}
+	// The next selection keeps nothing from this one.
+	p = pane(t, "pipeline")
+	for _, sel := range []string{`{"component":"flow","item":"socket","data":{"generated":true}}`, `{"component":"flow","item":"retry"}`} {
+		must(t, p, "ui", object{"canvas": "pipeline", "patch": change(`{"selection":` + sel + `}`)})
+	}
+	if sel := must(t, dial(t), "state", object{"canvas": "pipeline"})["selection"].(object); sel["item"] != "retry" || sel["generated"] != nil {
+		t.Fatalf("%v", sel)
+	}
 }
 
 func TestHistoryAndRestoreKeepLaterWork(t *testing.T) {

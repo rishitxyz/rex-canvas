@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fernpost pricing</title>
+<style>
+  :root { --ink: #1d2b24; --soft: #5a6b62; --line: #dbe3dd; --brand: #1f6b4a; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 16px/1.5 ui-rounded, system-ui, sans-serif; color: var(--ink); background: #f6f8f5; }
+  header, main, footer { max-width: 960px; margin: 0 auto; padding: 24px; }
+  header { display: flex; justify-content: space-between; align-items: center; }
+  h1 { font-size: 34px; line-height: 1.15; margin: 24px 0 8px; }
+  .lead { color: var(--soft); margin: 0 0 24px; max-width: 46ch; }
+  .billing { display: inline-flex; gap: 8px; align-items: center; margin-bottom: 20px; }
+  .plans { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 16px; }
+  .plan { background: #fff; border: 1px solid var(--line); border-radius: 14px; padding: 20px; display: flex; flex-direction: column; gap: 12px; }
+  .plan h2 { font-size: 18px; margin: 0; }
+  .price { font-size: 30px; font-weight: 650; }
+  .price small { font-size: 14px; font-weight: 400; color: var(--soft); }
+  .plan ul { margin: 0; padding-left: 18px; color: var(--soft); flex: 1; }
+  .cta { font: inherit; font-size: 14px; color: #fff; background: var(--brand); border: 0; border-radius: 8px; padding: 8px 12px; transition: all .2s; cursor: pointer; }
+  .cta:hover { background: #17543a; }
+  dialog { border: 1px solid var(--line); border-radius: 14px; padding: 24px; width: min(360px, 90vw); }
+  dialog input { font: inherit; width: 100%; padding: 8px; margin: 8px 0 16px; }
+  @media (max-width: 500px) { h1 { font-size: 26px; } }
+</style>
+</head>
+<body>
+  <header><strong>Fernpost</strong><a href="#questions">Questions</a></header>
+  <main>
+    <h1>Post from the garden, every month</h1>
+    <p class="lead">Seeds, notes and one good tool. Pause or stop whenever you like.</p>
+    <label class="billing"><input type="checkbox" id="yearly"> Pay yearly, save 20%</label>
+    <section class="plans">
+      <article class="plan" id="seedling">
+        <h2>Seedling</h2>
+        <div class="price" data-month="9">$9 <small>a month</small></div>
+        <ul><li>Three seed packets</li><li>Planting notes</li></ul>
+        <button class="cta">Start with Seedling</button>
+      </article>
+      <article class="plan" id="border">
+        <h2>Border</h2>
+        <div class="price" data-month="19">$19 <small>a month</small></div>
+        <ul><li>Six seed packets</li><li>Planting notes</li><li>A hand tool each season</li></ul>
+        <button class="cta">Start with Border</button>
+      </article>
+    </section>
+    <h2 id="questions">Questions</h2>
+    <div id="faq"></div>
+  </main>
+  <footer>Prices are made up for this example.</footer>
+  <dialog id="signup">
+    <form method="dialog">
+      <h2>Where should we post it?</h2>
+      <label>Email <input type="email" id="email" placeholder="you@example.com"></label>
+      <button class="cta">Continue</button>
+    </form>
+  </dialog>
+  <script>
+    const yearly = document.querySelector('#yearly')
+    yearly.addEventListener('change', () => {
+      for (const p of document.querySelectorAll('.price')) {
+        const month = Number(p.dataset.month)
+        p.firstChild.textContent = `$${yearly.checked ? (month * 0.8).toFixed(2) : month} `
+      }
+    })
+    for (const b of document.querySelectorAll('.plan .cta')) b.addEventListener('click', () => document.querySelector('#signup').showModal())
+    for (const [q, a] of [['When does it ship?', 'In the first week of each month.'], ['Can I skip one?', 'Yes, from your account.']]) {
+      const d = document.createElement('details')
+      d.innerHTML = `<summary class="question">${q}</summary><p>${a}</p>`
+      document.querySelector('#faq').append(d)
+    }
+  </script>
+</body>
+</html>
