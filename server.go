@@ -78,15 +78,16 @@ func (c *client) send(f Frame) {
 }
 
 type Server struct {
-	mu      sync.Mutex
-	store   *Store
-	clients map[*client]bool
-	viewer  string
-	build   string
-	seq     int64
-	stop    func()
-	idle    time.Time
-	stats   map[string]string // How each followed file looked last time, by canvas and name.
+	requests []*pendingRequest
+	mu       sync.Mutex
+	store    *Store
+	clients  map[*client]bool
+	viewer   string
+	build    string
+	seq      int64
+	stop     func()
+	idle     time.Time
+	stats    map[string]string // How each followed file looked last time, by canvas and name.
 }
 
 func home() string {
@@ -219,6 +220,7 @@ func (s *Server) talk(conn net.Conn) {
 	}
 	s.mu.Lock()
 	delete(s.clients, c)
+	s.cancelRequests(c)
 	s.idle = time.Now()
 	close(c.out)
 	s.mu.Unlock()
@@ -227,6 +229,8 @@ func (s *Server) talk(conn net.Conn) {
 }
 
 type params struct {
+	answer
+	Request   interaction       `json:"request"`
 	Role      string            `json:"role"`
 	Block     string            `json:"block"`
 	Window    string            `json:"window"`
@@ -256,8 +260,8 @@ type params struct {
 }
 
 // A pane shows a page, so it may only report what the user did there.
-var paneMethods = []string{"hello", "attach", "ui", "rendered", "status", "deliver"}
-var agentMethods = []string{"hello", "open", "panes", "show", "resolve", "state", "get", "patch", "set", "highlight",
+var paneMethods = []string{"hello", "attach", "ui", "rendered", "status", "deliver", "respond"}
+var agentMethods = []string{"request", "progress", "hello", "open", "panes", "show", "resolve", "state", "get", "patch", "set", "highlight",
 	"list", "history", "diff", "restore", "delete", "watch", "snapshot", "shutdown"}
 
 func (s *Server) handle(c *client, f Frame) (any, error) {
@@ -296,14 +300,29 @@ func (s *Server) handle(c *client, f Frame) (any, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	switch f.Method {
+	case "request":
+		return s.begin(c, p)
+	case "respond":
+		return s.respond(c, p.answer)
+	case "progress":
+		return s.progress(c, p)
 	case "hello":
 		if p.Role == "pane" {
+			s.cancelRequests(c)
 			c.role, c.block, c.window, c.canvas = "pane", p.Block, p.Window, p.Canvas
 			return object{"build": s.build, "viewer": s.viewer}, nil
 		}
 		return object{"build": s.build, "protocol": protocol}, nil
 	case "attach":
-		return nil, s.push(c, nil, nil)
+		if err := s.push(c, nil, nil); err != nil {
+			return nil, err
+		}
+		for _, r := range s.requests {
+			if r.pane == c {
+				r.send()
+			}
+		}
+		return nil, nil
 	case "status":
 		c.status.Visible, c.status.Width, c.status.Height = p.Visible, p.Width, p.Height
 		return nil, nil
@@ -328,6 +347,9 @@ func (s *Server) handle(c *client, f Frame) (any, error) {
 			if pane.role == "pane" && pane.block == p.Block {
 				if _, err := s.store.get(p.Canvas); err != nil {
 					return nil, err
+				}
+				if pane.canvas != p.Canvas {
+					s.cancelRequests(pane)
 				}
 				pane.canvas, pane.window, pane.status.Revision = p.Canvas, p.Window, 0
 				return object{"shown": true}, s.push(pane, nil, nil)

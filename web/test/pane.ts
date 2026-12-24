@@ -66,10 +66,14 @@ export class Pane {
     return pane
   }
 
-  async cli(...args: string[]): Promise<any> {
+  cli(...args: string[]) { return this.cliWithInput('', ...args) }
+
+  async cliWithInput(input: string, ...args: string[]): Promise<any> {
     const env: NodeJS.ProcessEnv = { ...process.env, REX_CANVAS_HOME: this.home }
     delete env.REX_BLOCK
-    const { stdout } = await run(join(root, 'dist/rex-canvas'), args, { env, timeout: 15_000 })
+    const result = run(join(root, 'dist/rex-canvas'), args, { env, timeout: 15_000 })
+    result.child.stdin?.end(input)
+    const { stdout } = await result
     return stdout.trim().startsWith('{') || stdout.trim().startsWith('[') ? JSON.parse(stdout) : stdout
   }
   next = () => this.cli('demo', 'next', '--canvas', this.canvas, '--no-pane')

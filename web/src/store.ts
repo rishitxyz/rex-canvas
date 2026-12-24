@@ -1,7 +1,19 @@
 import { useSyncExternalStore } from 'react'
 import type { Component, Doc, Selection, SourceRef, UI } from './types.ts'
 
+export type Interaction = {
+  id: string
+  kind: 'ask' | 'approve' | 'review' | 'run'
+  title?: string
+  body?: string
+  caller?: string
+  questions?: { prompt: string; choices?: string[] }[]
+  log: string
+  status?: string
+}
+
 export type State = {
+  requests: Interaction[]
   canvas: string
   revision: number
   doc: Doc | null
@@ -15,7 +27,7 @@ export type State = {
 
 type Patch = { [K in keyof UI]?: unknown }
 
-let state: State = { canvas: '', revision: 0, doc: null, ui: {}, agent: '', changed: [], live: false, colors: {} }
+let state: State = { requests: [], canvas: '', revision: 0, doc: null, ui: {}, agent: '', changed: [], live: false, colors: {} }
 const listeners = new Set<() => void>()
 
 export function set(next: Partial<State>) {
@@ -125,9 +137,17 @@ export function receive(line: string) {
     if (d.attached) ui = same ? patchUI(d.ui, unsent) : d.ui
     if (!same) { unsent = {}; flying = null }
     set({
-      canvas: d.canvas, revision: d.revision, agent: d.agent, ui, live: true,
+      requests: same ? state.requests : [], canvas: d.canvas, revision: d.revision, agent: d.agent, ui, live: true,
       doc: share(same ? state.doc : null, d.doc), changed: same ? (d.changed ?? []) : [],
     })
+  } else if (f.event === 'request' && d.canvas === state.canvas) {
+    const rest = state.requests.filter(r => !r.status && r.id !== d.request.id)
+    set({ requests: [...rest, { ...d.request, log: d.log }] })
+  } else if (f.event === 'progress') {
+    set({ requests: state.requests.map(r => r.id === d.id ? { ...r, log: d.log } : r) })
+  } else if (f.event === 'resolved') {
+    set({ requests: state.requests.flatMap(r => r.id !== d.id ? [r] :
+      r.kind === 'run' ? [{ ...r, status: d.status }] : []) })
   } else if (f.event === 'ui' && d.canvas === state.canvas) {
     set({ ui: patchUI(state.ui, d.patch) })
   }
@@ -138,6 +158,7 @@ export function connected() {
   if (flying && flying.canvas === state.canvas) unsent = joinUI(flying.patch, unsent)
   flying = null
   waiting.clear()
+  set({ requests: [] })
   if (state.canvas) flush()
   void request('attach', {})
 }

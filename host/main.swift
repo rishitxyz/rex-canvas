@@ -2,6 +2,10 @@ import AppKit
 import Darwin
 import WebKit
 
+if CommandLine.arguments.count == 4 && CommandLine.arguments[1] == "sentry" {
+  sentryEvents(CommandLine.arguments[2], CommandLine.arguments[3])
+}
+
 // Runs as the pane's foreground process. It places a WebKit view over the pane
 // and carries lines between the page and the runtime. It holds no canvas state.
 guard CommandLine.arguments.count == 7,

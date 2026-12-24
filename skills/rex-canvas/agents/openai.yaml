@@ -1,4 +1,4 @@
 interface:
   display_name: "Rex Canvas"
-  short_description: "Explain and explore in an interactive Rex pane"
+  short_description: "Ask, review, run and visualize in a Rex pane"
   default_prompt: "Use $rex-canvas to show me how this works in a Rex pane."

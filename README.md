@@ -35,11 +35,64 @@ Click **WebSocket stream**, then run `rex-canvas state` to see what an agent see
 
 The pipeline and its code are made up for the demo. It works offline.
 
+## Try the two-pane playground
+
+After `make`, run this from the checkout with Rex and Node 24 or later on your PATH.
+
+```sh
+python3 scripts/playground/show.py
+```
+
+A new Rex tab opens with the packet simulator on the left. On the right, choose a buffer size, comment on the proposed diff and approve a replay of ten simulated streams. Stop the replay at any time. The demo changes only the simulator and keeps its own temporary canvas history.
+
 ## Use it with an agent
 
 Ask Claude Code or Codex to show you something in a canvas. The agent follows [the skill](skills/rex-canvas/SKILL.md). [examples/api-performance.json](examples/api-performance.json) is a complete small document, and `rex-canvas schema` prints every field.
 
 **Ask agent** opens a message that you can edit. It goes to the terminal that opened the canvas, whichever pane has focus. Rex Canvas sends it only while the same agent process is running there and accepting pastes. Otherwise it tells you to copy the message. Nothing is sent until you press **Send** or **Paste without sending**.
+
+## Ask, approve, review and run
+
+From a Rex terminal, try one command at a time. Each uses the current pane or opens one beside the terminal. An explicit `--canvas ID` targets a canvas already visible in exactly one pane.
+
+```sh
+rex-canvas ask "Which environment?" Local Staging
+rex-canvas ask "What should change?"
+rex-canvas ask - <<'JSON'
+[{"prompt":"Which build?","choices":["Debug","Release"]},
+ {"prompt":"What should we test first?"}]
+JSON
+
+rex-canvas approve "Publish the draft?" "Audience is the whole team."
+git diff --no-color | rex-canvas review - "Check these changes"
+rex-canvas review plan.md
+rex-canvas run -- npm test
+rex-canvas render examples/pricing.html
+```
+
+Each waiting command gets its own request ID. Use the selector at the top of the panel to switch between requests. Hide the panel to see the canvas. Closing the pane, switching canvases or disconnecting the caller cancels outstanding requests. The runtime keeps them in memory and sends replies directly to the caller. Visible text can appear in screenshots and terminal captures.
+
+| Command | JSON result |
+|---|---|
+| `ask` | `answered` with `answers` in prompt order. Each step takes one choice or free text. |
+| `approve` | `approved` or `denied` with an optional `note`. The caller decides how to act on it. |
+| `review` | `approved` or `changes_requested` with optional `note` and `comments`. Select any line to comment. Keys are one-based line numbers in the supplied text, including diff headers. Limit 256 KiB and 4,000 lines. |
+| `run` | `completed` or `failed` with `exitCode` and the last 16 KiB of combined output in `log`. A percentage in the output updates the progress bar. |
+| `render` | Same as `open`, including document storage and versioning. |
+
+Read `status` on stdout. Denial, requested changes and cancellation exit with code 7. Only an explicit `approved` applies to that proposal. These decisions are for coordination between trusted local processes. They do not enforce access control.
+
+`run` immediately starts the executable from the invoking CLI with its working directory and environment. Use it for authorized, noninteractive commands. Stop terminates the process group. Detached jobs may survive. Keep secrets out of arguments, output, review files and questions.
+
+## Fetch Sentry events
+
+```sh
+rex-canvas secret sentry my-org my-project
+```
+
+A separate macOS dialog asks permission each time. Enter a token with `project:read` or leave the field blank to use a saved token for that project. Saving to Keychain is optional and happens after a successful fetch. To remove it, delete the matching `rex-canvas.sentry.io` item in Keychain Access.
+
+The helper only calls the [Sentry Cloud project error events endpoint](https://docs.sentry.io/api/events/list-a-projects-error-events/) and refuses redirects. The token stays out of WebKit, the runtime socket and CLI results. The caller receives up to ten event summaries. Titles may contain sensitive data. No other service or custom URL is supported.
 
 ## Change a mockup by clicking it
 
@@ -75,7 +128,7 @@ Canvases, their history, and your selections are in `~/Library/Application Suppo
 
 `rex-canvas delete CANVAS` deletes a canvas and its history. To delete everything, run `rex-canvas stop` and remove the folder. A background process starts when needed and stops after 30 minutes without a pane.
 
-The page in the pane has no network access. It can report clicks, slider moves, and the message you chose to send. It can't run commands or read files.
+The page in the pane has no network access. It can report clicks, slider moves, request responses and the message you chose to send. It can't run commands or read files.
 
 A mockup runs in a sandboxed frame inside that page. It can't load anything, open links, or reach the rest of the canvas. While **Select** is on, a hostile page could lie about what you selected, so read the message before you send it. What you type into a mockup is kept in memory and never saved.
 
@@ -95,7 +148,7 @@ A mockup runs in a sandboxed frame inside that page. It can't load anything, ope
 make test
 ```
 
-This runs the Go tests, the type check, the unit tests, and browser tests against the real background process. The browser tests need Chromium. If it's missing, run `npx playwright install chromium-headless-shell` in `web`. Set `ENGINE=webkit` to run them in the engine that the pane uses.
+This runs the offline Swift checks, the Go tests, the type check, the unit tests, and browser tests against the real background process. The browser tests need Chromium. If it's missing, run `npx playwright install chromium-headless-shell` in `web`. Set `ENGINE=webkit` to run them in the engine that the pane uses.
 
 `main.go` is the command line, `server.go` the background process, `doc.go` the document rules, `files.go` the code that follows HTML files, and `rex.go` the calls to Rex. `web/src` is the page and `host` is the Mac window. `web/src/frame.ts` runs inside each mockup.
 

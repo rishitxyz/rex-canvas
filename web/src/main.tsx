@@ -2,6 +2,7 @@ import { Component as ReactComponent, memo, useEffect, useLayoutEffect, useRef, 
 import { createRoot } from 'react-dom/client'
 import { Chart, Markdown, Sequence, Slider, Table, tabKeys } from './basics.tsx'
 import { Graph } from './graph.tsx'
+import { Requests } from './requests.tsx'
 import { Inspector } from './inspector.tsx'
 import { Preview } from './preview.tsx'
 import { problems, report } from './report.ts'
@@ -130,6 +131,7 @@ function App() {
       </div>
       <Below />
       <Inspector />
+      <Requests />
     </>
   )
 }

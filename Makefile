@@ -20,6 +20,8 @@ web/node_modules: web/package-lock.json
 	touch $@
 
 test: all
+	swiftc -swift-version 5 host/Sentry.swift host/test/main.swift -o dist/test-sentry
+	dist/test-sentry
 	$(GO) vet .
 	$(GO) test .
 	cd web && npm run -s typecheck && npm test

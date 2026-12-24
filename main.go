@@ -36,6 +36,13 @@ Documents and patches are JSON files. Use - to read stdin.
 
   open FILE                  show a document in this tab's canvas pane. An
                              HTML file shows as a page that follows each save
+  render FILE                same as open
+  ask PROMPT [CHOICE ...]    wait for a choice or text. Use ask - for JSON questions
+  approve ACTION [DETAILS]   wait for explicit approval or denial
+  review FILE [TITLE]        request comments on a plan or unified diff
+  run -- COMMAND [ARG ...]   show output and let the user cancel the command
+  secret sentry ORG PROJECT  fetch recent events through a native token prompt
+
   show [CANVAS]              reopen the pane, or switch it to another canvas
   close                      close this tab's pane; the canvas is kept
 
@@ -72,10 +79,11 @@ Options:
   --no-pane     open: store the canvas without showing it
 
 Results are JSON on stdout. Exit status: 1 failure, 2 usage, 3 invalid
-document, 4 stale version, 5 not found, 6 Rex or the pane is unavailable.
+document, 4 stale version, 5 not found, 6 Rex or the pane is unavailable,
+7 declined, changes requested or cancelled.
 `
 
-var exits = map[string]int{"usage": 2, "invalid": 3, "stale_revision": 4, "not_found": 5, "no_rex": 6, "not_rendered": 6}
+var exits = map[string]int{"declined": 7, "usage": 2, "invalid": 3, "stale_revision": 4, "not_found": 5, "no_rex": 6, "not_rendered": 6}
 
 func main() {
 	if err := run(os.Args[1:]); err != nil {
@@ -103,6 +111,10 @@ func parse(argv []string) (options, error) {
 	var o options
 	for i := 0; i < len(argv); i++ {
 		arg := argv[i]
+		if arg == "--" {
+			o.args = append(o.args, argv[i+1:]...)
+			break
+		}
 		if !strings.HasPrefix(arg, "--") {
 			o.args = append(o.args, arg)
 			continue
@@ -195,6 +207,8 @@ func run(argv []string) error {
 		return err
 	}
 	switch command {
+	case "secret":
+		return secret(o)
 	case "serve":
 		return serve()
 	case "start":
@@ -262,6 +276,13 @@ var forms map[string]form
 
 func init() {
 	forms = map[string]form{
+		"render": {1, 1, "render FILE", (*session).open},
+		"ask":    {1, 33, "ask PROMPT [CHOICE ...]", (*session).ask},
+		"approve": {1, 2, "approve ACTION [DETAILS]", func(s *session) error {
+			return s.interact(interaction{Kind: "approve", Title: s.arg(0), Body: s.arg(1)})
+		}},
+		"review":    {1, 2, "review FILE [TITLE]", (*session).review},
+		"run":       {1, 65536, "run -- COMMAND [ARG ...]", (*session).runCommand},
 		"open":      {1, 1, "open FILE", (*session).open},
 		"show":      {0, 1, "show [CANVAS]", (*session).reshow},
 		"close":     {0, 0, "close", (*session).close},
